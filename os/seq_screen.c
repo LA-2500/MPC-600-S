@@ -154,7 +154,7 @@ static int field_shown(const struct os *s, int id) {
 }
 
 static void track_label(const struct seq_track *k, int index, char *b, size_t n) {
-    snprintf(b, n, "%2d-%.16s", index + 1, seq_track_used(k) ? k->name : "(unused)");
+    snprintf(b, n, "%2d-%.16s", index + 1, seq_track_shown(k, index) ? k->name : "(unused)");
 }
 
 // Picked notes as the first two, then how many more: A01 A03 +2. None picked is ALL.
@@ -729,7 +729,7 @@ static void draw_main_xl(struct os *s, struct ui *u, int shifted) {
             snprintf(v, sizeof v, "%02d-%.16s", s->seq.current + 1, seq_used(q) ? q->name : "(unused)");
         }
         if (MAIN_XL[i].id == F_TRK) {
-            snprintf(v, sizeof v, "%02d-%.16s", s->seq.track + 1, seq_track_used(k) ? k->name : "(unused)");
+            snprintf(v, sizeof v, "%02d-%.16s", s->seq.track + 1, seq_track_shown(k, s->seq.track) ? k->name : "(unused)");
         }
         if (i == s->cursor_play) lcd_inverse(u, MAIN_XL[i].col, MAIN_XL[i].row, v);
         else lcd_text(u, MAIN_XL[i].col, MAIN_XL[i].row, v);

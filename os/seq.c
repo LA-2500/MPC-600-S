@@ -46,6 +46,13 @@ int seq_track_used(const struct seq_track *t) {
     return t->count > 0;
 }
 
+// A track's name is shown once it has notes, or once it has been named (not its TrackNN).
+int seq_track_shown(const struct seq_track *t, int index) {
+    char d[16];
+    snprintf(d, sizeof d, "Track%02d", index + 1);
+    return t->count > 0 || (t->name[0] && strcmp(t->name, d) != 0);
+}
+
 int seq_used(const struct seq_sequence *q) {
     for (int t = 0; t < SEQ_TRACKS; t++)
         if (q->track[t].count > 0) return 1;

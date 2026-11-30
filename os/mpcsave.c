@@ -107,7 +107,7 @@ static int write_wav(const char *path, const struct sample *x, int32_t start, in
 }
 
 static int to_level(int ms) { // milliseconds to the MPC's 0..100 (100: three seconds, as loaded)
-    return clampi((int)lround(sqrt(ms / 3.0)), 0, 100);
+    return clampi((int)lround(sqrt(ms / 0.3)), 0, 100); // (the inverse of disk.c mpc_ms: 100 is 3 s)
 }
 
 // Another pad (of any program, A01-D16) plays this sound with another trim: it is chopped.

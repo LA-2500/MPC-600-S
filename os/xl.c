@@ -139,11 +139,11 @@ static long prog_parse(const unsigned char *b, long n, int wide, struct xl_prog 
 
 static int ms_of(int v) { // the 2000XL's 0..100 attack and decay, as milliseconds
     v = clampi(v, 0, 100);
-    return v * v * 3;
+    return v * v * 3 / 10; // 100: three seconds
 }
 
 static int sqrt_ms(int ms) { // and back
-    return clampi((int)(sqrt(ms / 3.0) + 0.5), 0, 100);
+    return clampi((int)(sqrt(ms / 0.3) + 0.5), 0, 100); // (100 is 3 s)
 }
 
 // Its sounds, read once each (a sound on several pads is one sound).
@@ -239,7 +239,7 @@ static int prog_apply(struct os *s, int to, const struct xl_prog *g, struct xl_s
         p->semi = t / 10, p->fine = t % 10 * 10;
         p->volume = clampi(x->level, 0, 100);
         p->pan = clampi(x->pan - 50, -50, 50);
-        p->attack_ms = ms_of(x->attack);
+        p->attack_ms = clampi(ms_of(x->attack), 0, 2000); // (our Attack goes to 2 s)
         p->decay_end = x->decay_mode == 0;
         p->decay_ms = x->decay_mode == 0 && x->decay <= 5 ? 0 : ms_of(x->decay); // END, as it comes: to the end
         p->gate = x->overlap == 2;                                                // NOTE OFF: stops with the note

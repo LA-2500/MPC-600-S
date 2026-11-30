@@ -847,6 +847,37 @@ static int um_ms(void) {
     return um_elapsed;
 }
 
+// Note On set on a drum pad from the Sample screen (Shift + CHOP): a held pad sounds until it is
+// let go, then stops (a tester heard it play through).
+static void test_note_on_toggle(void) {
+    engine_init(&e);
+    os_init(&os, &e);
+    os.screen = OS_SAMPLE;
+    struct sample *smp = constant(441000); // ten seconds
+    os_pad_load(&os, 0, smp, "Long");
+    os.selected = 0;
+    struct input in = blank();
+    in.down = in.held = (1u << IN_CHOP) | (1u << IN_SHIFT), in.shift = 1;
+    frame(&in);
+    CHECK(os.pads[0].p.gate == 1);
+    in = blank();
+    in.pad_hit[0] = 100, in.pad_down[0] = 1;
+    frame(&in);
+    for (int i = 0; i < 10; i++) render(441);
+    CHECK(voices() == 1);
+    in = blank();
+    in.pad_down[0] = 1;
+    frame(&in);
+    for (int i = 0; i < 10; i++) render(441);
+    CHECK(voices() == 1); // held: still sounding
+    in = blank();
+    in.pad_release[0] = 1;
+    frame(&in);
+    for (int i = 0; i < 20; i++) render(441);
+    CHECK(voices() == 0); // let go: stopped
+    if (voices()) printf("  voices after release %d (gate %d)\n", voices(), os.pads[0].p.gate);
+}
+
 static void test_usbmode(const char *shot_dir) {
     static const struct usbmode_hooks hooks = {um_begin, um_get, um_ms};
     engine_init(&e);
@@ -4468,6 +4499,8 @@ static void test_multi(const char *shot_dir) {
     frame(&idle);
     CHECK(os.disk_ask == 0 && first_empty >= 0 && os.programs[first_empty].s600 == PROG_MULTI &&
           os.programs[first_empty].pads[0].kgs.n == keep.n);
+    CHECK(os.program == first_empty && os.seq.sequence[os.seq.current].track[os.seq.track].kit == first_empty); // the track plays what was loaded
+    os.seq.sequence[os.seq.current].track[os.seq.track].kit = 0, os_set_program(&os, 0); // (on with Program 01)
     os.screen = OS_MAIN;
     // A zone's pad changes: the instrument plays the new sound.
     struct sample *was = os.pads[1].s;
@@ -10619,6 +10652,7 @@ int main(int argc, char **argv) {
     test_loop_toggle();
     test_reverse_loop_stays_in_bounds();
     test_gate();
+    test_note_on_toggle();
     test_one_shot_ignores_release();
     test_mono_and_poly();
     test_mute_group();

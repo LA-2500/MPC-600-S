@@ -209,6 +209,42 @@ static int read_input(int32_t *raw, float *in) {
 // ring half full: the two clocks drift apart, and this follows the drift without a click.
 
 #define USB_RING 8192 // frames, a power of two
+
+// Reading a ring between its frames: a 16-tap windowed sinc (Blackman, 0.95 of Nyquist), 256
+// phases read between. Linear reading here was a tester's "extra noise" on sounds taken through
+// USB: as the clocks drift, its error swept through the high end (-17 dB at 9 kHz; this: -78 dB).
+#define RD_TAPS 16
+#define RD_PHASES 256
+static float rd_tab[RD_PHASES + 1][RD_TAPS];
+static void rd_init(void) {
+    static int done;
+    if (done) return;
+    done = 1;
+    for (int p = 0; p <= RD_PHASES; p++) {
+        double fr = (double)p / RD_PHASES, sum = 0;
+        for (int k = 0; k < RD_TAPS; k++) {
+            double x = (k - (RD_TAPS / 2 - 1)) - fr; // the taps around the point: -7..+8
+            double s = fabs(x) < 1e-9 ? 0.95 : sin(M_PI * x * 0.95) / (M_PI * x);
+            double w = fabs(x) >= RD_TAPS / 2 ? 0 : 0.42 + 0.5 * cos(M_PI * x / (RD_TAPS / 2)) + 0.08 * cos(2 * M_PI * x / (RD_TAPS / 2));
+            rd_tab[p][k] = (float)(s * w), sum += s * w;
+        }
+        for (int k = 0; k < RD_TAPS; k++) rd_tab[p][k] /= (float)sum;
+    }
+}
+// The stereo frame at pos (frames all told) of a ring of USB_RING frames.
+static void rd_frame(const float *ring, double pos, float *l, float *r) {
+    unsigned a = (unsigned)pos;
+    double pf = (pos - floor(pos)) * RD_PHASES;
+    int pi = (int)pf;
+    float u = (float)(pf - pi), sl = 0, sr = 0;
+    const float *c0 = rd_tab[pi], *c1 = rd_tab[pi + 1];
+    for (int k = 0; k < RD_TAPS; k++) {
+        float c = c0[k] + u * (c1[k] - c0[k]);
+        const float *f = &ring[((a - (RD_TAPS / 2 - 1) + (unsigned)k) & (USB_RING - 1)) * 2];
+        sl += c * f[0], sr += c * f[1];
+    }
+    *l = sl, *r = sr;
+}
 #define USB_FILL 1024 // the fill the reader steers to: about 23 ms
 static struct {
     atomic_int run, live, present;
@@ -285,6 +321,7 @@ static void *usb_thread(void *arg) {
 }
 
 static int usb_open(void) {
+    rd_init();
     if (usb.fd >= 0) return 0;
     int fd = usb_stream(1, 2, 256, 8, &usb.bytes);
     if (fd < 0) return -1;
@@ -317,7 +354,7 @@ static void usb_close(void) {
 static void usb_take(float *in, int frames) {
     unsigned w = atomic_load_explicit(&usb.written, memory_order_acquire);
     double fill = (double)w - usb.read;
-    if (fill < frames + 2 || fill > USB_RING - frames * 2) { // starved or overrun: start again at the fill
+    if (fill < frames + RD_TAPS || fill > USB_RING - frames * 2) { // starved or overrun: start again at the fill
         memset(in, 0, (size_t)frames * 2 * sizeof *in);
         if (fill > USB_RING - frames * 2 || (double)w > USB_FILL) usb.read = (double)w - USB_FILL;
         if (usb.read < 0) usb.read = 0;
@@ -328,11 +365,7 @@ static void usb_take(float *in, int frames) {
     double want = 1.0 + (err > 1 ? 1 : err < -1 ? -1 : err) * 0.0005;
     usb.ratio += (want - usb.ratio) * 0.01; // a slow glide: no audible wobble
     for (int i = 0; i < frames; i++) {
-        unsigned a = (unsigned)usb.read, b = a + 1;
-        float t = (float)(usb.read - floor(usb.read));
-        const float *pa = &usb.ring[(a & (USB_RING - 1)) * 2], *pb = &usb.ring[(b & (USB_RING - 1)) * 2];
-        in[i * 2] = pa[0] + t * (pb[0] - pa[0]);
-        in[i * 2 + 1] = pa[1] + t * (pb[1] - pa[1]);
+        rd_frame(usb.ring, usb.read, &in[i * 2], &in[i * 2 + 1]);
         usb.read += usb.ratio;
     }
 }
@@ -367,6 +400,7 @@ static void usbo_put(const float *mix, int frames) { // the audio thread: a peri
 }
 
 static int usbo_open(void) {
+    rd_init();
     int fd = usb_stream(0, 2, 256, 8, &usbo.bytes);
     if (fd < 0) return -1;
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
@@ -389,7 +423,7 @@ static void usbo_close_fd(void) {
 static void usbo_take(float *buf, int frames) {
     unsigned w = atomic_load_explicit(&usbo.written, memory_order_acquire);
     double fill = (double)w - usbo.read;
-    if (fill < frames + 2 || fill > USB_RING - frames * 2) { // starved or overrun: start again at the fill
+    if (fill < frames + RD_TAPS || fill > USB_RING - frames * 2) { // starved or overrun: start again at the fill
         memset(buf, 0, (size_t)frames * 2 * sizeof *buf);
         usbo.read = (double)w - USB_FILL < 0 ? 0 : (double)w - USB_FILL;
         usbo.ratio = 1.0;
@@ -399,11 +433,7 @@ static void usbo_take(float *buf, int frames) {
     double want = 1.0 + (err > 1 ? 1 : err < -1 ? -1 : err) * 0.0005;
     usbo.ratio += (want - usbo.ratio) * 0.01;
     for (int i = 0; i < frames; i++) {
-        unsigned a = (unsigned)usbo.read, b = a + 1;
-        float t = (float)(usbo.read - floor(usbo.read));
-        const float *pa = &usbo.ring[(a & (USB_RING - 1)) * 2], *pb = &usbo.ring[(b & (USB_RING - 1)) * 2];
-        buf[i * 2] = pa[0] + t * (pb[0] - pa[0]);
-        buf[i * 2 + 1] = pa[1] + t * (pb[1] - pa[1]);
+        rd_frame(usbo.ring, usbo.read, &buf[i * 2], &buf[i * 2 + 1]);
         usbo.read += usbo.ratio;
     }
 }
@@ -517,7 +547,7 @@ static void usbx_close_fd(void) {
 static void usbx_take(float *buf, int frames) {
     unsigned w = atomic_load_explicit(&usbx.written, memory_order_acquire);
     double fill = (double)w - usbx.read;
-    if (fill < frames + 2 || fill > USB_RING - frames * 2) {
+    if (fill < frames + RD_TAPS || fill > USB_RING - frames * 2) {
         memset(buf, 0, (size_t)frames * OUTS_CH * sizeof *buf);
         usbx.read = (double)w - USB_FILL < 0 ? 0 : (double)w - USB_FILL;
         usbx.ratio = 1.0;
@@ -526,11 +556,17 @@ static void usbx_take(float *buf, int frames) {
     double err = (fill - USB_FILL) / USB_FILL;
     double want = 1.0 + (err > 1 ? 1 : err < -1 ? -1 : err) * 0.0005;
     usbx.ratio += (want - usbx.ratio) * 0.01;
-    for (int i = 0; i < frames; i++) {
-        unsigned a = (unsigned)usbx.read, b = a + 1;
-        float t = (float)(usbx.read - floor(usbx.read));
-        const float *pa = &usbx.ring[(a & (USB_RING - 1)) * OUTS_CH], *pb = &usbx.ring[(b & (USB_RING - 1)) * OUTS_CH];
-        for (int c = 0; c < OUTS_CH; c++) buf[i * OUTS_CH + c] = pa[c] + t * (pb[c] - pa[c]);
+    for (int i = 0; i < frames; i++) { // (the sinc reader, rd_tab, on every channel)
+        unsigned a = (unsigned)usbx.read;
+        double pf = (usbx.read - floor(usbx.read)) * RD_PHASES;
+        int pi = (int)pf;
+        float u = (float)(pf - pi), acc[OUTS_CH] = {0};
+        for (int k = 0; k < RD_TAPS; k++) {
+            float c = rd_tab[pi][k] + u * (rd_tab[pi + 1][k] - rd_tab[pi][k]);
+            const float *f = &usbx.ring[((a - (RD_TAPS / 2 - 1) + (unsigned)k) & (USB_RING - 1)) * OUTS_CH];
+            for (int ch = 0; ch < OUTS_CH; ch++) acc[ch] += c * f[ch];
+        }
+        for (int ch = 0; ch < OUTS_CH; ch++) buf[i * OUTS_CH + ch] = acc[ch];
         usbx.read += usbx.ratio;
     }
 }
@@ -606,6 +642,7 @@ void alsa_out_set_outs_mix(int mix) {
 }
 
 void alsa_out_set_usb_outs(int on) {
+    rd_init();
     atomic_store(&usbx.on, on != 0);
     atomic_store(&outs_active, on != 0);
     if (!usbx.started) {

@@ -153,7 +153,7 @@ static void mute_xl(struct os *s, struct ui *u) {
         case MUTE_TRACK: case MUTE_TRACK_SOLO:
             if (n >= SEQ_TRACKS) break;
             on = s->mute_type == MUTE_TRACK ? !q->track[n].mute : q->track[n].solo;
-            snprintf(name, sizeof name, "%.12s", seq_track_used(&q->track[n]) ? q->track[n].name : "(Unused)");
+            snprintf(name, sizeof name, "%.12s", seq_track_shown(&q->track[n], n) ? q->track[n].name : "(Unused)");
             break;
         case MUTE_PAD: case MUTE_PAD_SOLO: {
             const struct os_pad *p = &s->programs[kit].pads[n];
@@ -235,7 +235,7 @@ void mute_frame(struct os *s, struct ui *u, const struct input *in) {
             if (n >= SEQ_TRACKS) break;
             lit = s->mute_type == MUTE_TRACK ? q->track[n].mute : q->track[n].solo;
             snprintf(top, sizeof top, "T%02d %s", n + 1, lit ? (s->mute_type == MUTE_TRACK ? "MUTE" : "SOLO") : "");
-            snprintf(bottom, sizeof bottom, "%.12s", seq_track_used(&q->track[n]) ? q->track[n].name : "(unused)");
+            snprintf(bottom, sizeof bottom, "%.12s", seq_track_shown(&q->track[n], n) ? q->track[n].name : "(unused)");
             break;
         case MUTE_PAD: case MUTE_PAD_SOLO: {
             const struct os_pad *p = &s->programs[kit].pads[n];

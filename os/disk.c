@@ -860,7 +860,17 @@ static int mpc_wav_trim(const char *path, int32_t *start, int32_t *end, int32_t 
 
 static int mpc_ms(int v) { // the MPC's 0..100 attack and decay, as milliseconds
     v = clampi(v, 0, 100);
-    return v * v * 3; // 100: three seconds
+    return v * v * 3 / 10; // 100: three seconds (it was 30 s: a Note On pad rang on after its release)
+}
+
+// A program just loaded: the active track plays it (a DRUM track), and the pads play it.
+static void track_takes_program(struct os *s, int program) {
+    if (program < 0 || program >= OS_PROGRAMS) return;
+    pthread_mutex_lock(&s->seq.lock);
+    struct seq_track *k = &s->seq.sequence[s->seq.current].track[s->seq.track];
+    if (k->type != TRACK_MIDI) k->kit = program;
+    pthread_mutex_unlock(&s->seq.lock);
+    os_set_program(s, program);
 }
 
 int disk_mpc_program_load(struct os *s, int to, const char *path, int *layers) {
@@ -910,7 +920,7 @@ int disk_mpc_program_load(struct os *s, int to, const char *path, int *layers) {
         p->semi = clampi(cents / 100, -36, 36), p->fine = clampi(cents % 100, -100, 100);
         p->gate = o[0x16] == 1;
         p->mute_group = clampi(o[0x63], 0, 32);
-        p->attack_ms = mpc_ms(o[0x66]);
+        p->attack_ms = clampi(mpc_ms(o[0x66]), 0, 2000); // (our Attack goes to 2 s)
         p->decay_end = o[0x68] == 0;
         p->decay_ms = o[0x68] == 0 && o[0x67] <= 5 ? 0 : mpc_ms(o[0x67]); // END with the default: to the end
         static const int FT[5] = {FILTER_OFF, FILTER_LP2, FILTER_BP2, FILTER_HP2, FILTER_LP2};
@@ -1626,7 +1636,7 @@ static void perform(struct os *s, struct ui *u, int action) {
         }
         switch (t) {
         case DISK_PROJECT: case DISK_AUTOLOAD: rc = disk_project_load(s, path); break;
-        case DISK_PROGRAM: rc = disk_program_load(s, s->disk_which, path); break;
+        case DISK_PROGRAM: rc = disk_program_load(s, s->disk_which, path); if (rc == 0) track_takes_program(s, s->disk_which); break;
         case DISK_SAMPLE: case DISK_WAVE: { // onto the selected pad (an S600 waveform: turn its loop on)
             struct sample *x = wav_load(path);
             if (x) {
@@ -1682,6 +1692,7 @@ static void perform(struct os *s, struct ui *u, int action) {
         case DISK_XLPGM: { // a .PGM into the program chosen; an .APS's programs into the empty ones
             int pg = 0, aps = ends_ci(file, ".aps");
             int pads = aps ? disk_xl_aps_load(s, path, &pg) : disk_xl_program_load(s, s->disk_which, path);
+            if (!aps && pads >= 0) track_takes_program(s, s->disk_which);
             if (pads < 0) snprintf(msg, sizeof msg, "Not a 2000XL program");
             else if (aps && !pg) snprintf(msg, sizeof msg, s->mpc_missing ? "%d sounds not found" : "No empty program", s->mpc_missing);
             else if (s->mpc_missing) snprintf(msg, sizeof msg, "%d pads; %d sounds not found", pads, s->mpc_missing);
@@ -1693,6 +1704,7 @@ static void perform(struct os *s, struct ui *u, int action) {
         }
         case DISK_MPCPGM: {
             int layers = 0, pads = disk_mpc_program_load(s, s->disk_which, path, &layers);
+            if (pads >= 0) track_takes_program(s, s->disk_which);
             if (pads < 0) snprintf(msg, sizeof msg, "Not an MPC program");
             else if (s->mpc_missing) snprintf(msg, sizeof msg, "%d pads; %d WAVs not found", pads, s->mpc_missing);
             else if (layers) snprintf(msg, sizeof msg, "%d pads; %d layered, 1st only", pads, layers);

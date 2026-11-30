@@ -288,6 +288,7 @@ int seq_beat_ticks(const struct seq_sequence *q);
 int seq_length(const struct seq_sequence *q);
 int seq_used(const struct seq_sequence *q);
 int seq_track_used(const struct seq_track *t);
+int seq_track_shown(const struct seq_track *t, int index); // has notes, or was named
 uint32_t seq_correct(const struct seq *s, uint32_t tick, int length); // Timing Correct, swing and shift
 int seq_tc_grid(int tc);
 // Where the second of a pair of grid steps lands, from the pair's start, with the swing (ticks).
