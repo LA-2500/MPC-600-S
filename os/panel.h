@@ -37,6 +37,8 @@ struct input {
     int pad_release[16];  // let go this frame
     int pad_down[16];     // held now
     int bank_jump;        // PAD BANK held and pad 1-8 pressed: bank A-H (1..8) to go to; 0 none
+    long long pad_us[16];  // when each pad hit this frame came from the panel (monotonic microseconds)
+    int pad_late_us[16];   // how long it waited for this frame (0 in the tests): recorded that much earlier
 };
 
 // What the panel holds between frames.
@@ -56,7 +58,8 @@ struct input_dev {
     long long ctl_held_ms[5]; // when the one held back first came (the main volume waits MAIN_HOLD_MS)
     long long ctl_ms;      // the last knob, slider or wheel movement (or wheel push)
     int pad_on_vel[16];    // the velocity of each pad's last press
-    unsigned rejected;     // readings and pad hits thrown away as noise
+    unsigned rejected;     // readings and pad hits thrown away as noise (not light pads: see light)
+    unsigned light;        // pad hits under the Pad Threshold, ignored
     // The page buttons (CONFIRM_BUTTONS in panel.c) count only as a whole press: their note-on
     // waits here until the release comes, at least CONFIRM_MIN_MS later. A stray note-on alone,
     // or a note-off alone, is not a press.
@@ -121,7 +124,11 @@ void panel_set_extra_fds(int (*fds)(int *out, int max));
 void panel_set_bicolour_style(int style);
 unsigned panel_pad_bounces(void); // pad bounces ignored so far, for the log
 unsigned panel_rejected(void);    // knob jumps and ghost pad hits ignored so far, for the log
+unsigned panel_light(void);       // pad hits under the Pad Threshold ignored so far, for the log
+int panel_pad_threshold(void);
+// Pad hits since the last call, how many waited over 10 ms for a frame, and the longest wait (ms).
+void panel_pad_timing(unsigned *hits, unsigned *over10, unsigned *max_ms);
 int panel_take_note(char *out, size_t n);
 int panel_parse(const unsigned char *b, int n, unsigned char out[][3], int max); // bytes to messages (tests) // a KNOB FX press and the raw bytes before it, once, for the log
-// The lightest pad hit that counts (velocity 1..60; default 12).
+// The lightest pad hit that counts (velocity 1..60; default 30).
 void panel_set_pad_threshold(int velocity);

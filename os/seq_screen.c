@@ -1661,6 +1661,7 @@ void seq_erase_open(struct os *s) {
     memset(s->erase_notes, 0, sizeof s->erase_notes);
     s->erase_count = 0;
     s->cursor_erase = 0;
+    s->erase_clear_ask = 0;
     for (int k = 0; k < 3; k++) s->knob_caught[k] = 0; // K1 and K2 catch up to the sequence and track
     pthread_mutex_unlock(&s->seq.lock);
 }
@@ -1671,8 +1672,54 @@ void seq_erase_pad(struct os *s, int note) {
     s->erase_count += s->erase_notes[note] ? 1 : -1;
 }
 
+// <Clear Sq>: the sequence back to exactly what a new one is: no events, no recorded moves,
+// its name, tracks (names, types, programs, channels, levels, pans, EQs, sends), time
+// signature and loop as new, and the Start BPM and Start Bars of Additional Settings.
+void seq_clear_sequence(struct os *s, int n) {
+    struct seq *sq = &s->seq;
+    if (n < 0 || n >= SEQ_COUNT) return;
+    if (n == sq->current && sq->mode != SEQ_STOPPED) seq_stop(sq, 1);
+    pthread_mutex_lock(&sq->lock);
+    seq_sequence_reset(&sq->sequence[n], n);
+    sq->sequence[n].tempo10 = s->start_bpm10, sq->sequence[n].bars = s->start_bars;
+    pthread_mutex_unlock(&sq->lock);
+    s->eq_seq = -1; // the track EQs and sends to the engine again
+}
+
 void seq_erase_frame(struct os *s, struct ui *u, const struct input *in) {
     struct seq *sq = &s->seq;
+    if (s->erase_clear_ask) { // <Clear Sq> asked: B1 <No>, B3 <Yes>
+        if (input_down(in, IN_B1)) s->erase_clear_ask = 0, ui_wake(u, 1);
+        if (input_down(in, IN_B3)) {
+            os_undo_save(s, "Clear Seq");
+            seq_clear_sequence(s, s->erase_seq);
+            s->erase_from = 0, s->erase_to = (uint32_t)seq_length(&sq->sequence[s->erase_seq]);
+            s->erase_clear_ask = 0;
+            char msg[32];
+            snprintf(msg, sizeof msg, "Sequence %02d cleared", s->erase_seq + 1);
+            os_toast(s, u, msg);
+            ui_wake(u, 1);
+        }
+    }
+    if (s->erase_clear_ask) {
+        lcd_rule(u, TITLE_ROW, "Erase");
+        char msg[32];
+        snprintf(msg, sizeof msg, "Clear sequence %02d?", s->erase_seq + 1);
+        lcd_text(u, 0, 4, msg);
+        lcd_text(u, 0, 6, "Every track, its events,");
+        lcd_text(u, 0, 7, "names and mixer, tempo,");
+        lcd_text(u, 0, 8, "bars and loop: as a new");
+        lcd_text(u, 0, 9, "sequence.");
+        lcd_text(u, 0, KEY_ROW, "<No>");
+        lcd_text(u, 20, KEY_ROW, "<Yes>");
+        lcd_rule(u, BOTTOM_ROW, 0);
+        return;
+    }
+    if (input_down(in, IN_B2)) { // <Clear Sq>
+        s->erase_clear_ask = 1;
+        ui_wake(u, 1);
+        return;
+    }
     if (input_down(in, IN_B1)) {
         s->screen = s->erase_return;
         ui_wake(u, 1);
@@ -1697,6 +1744,7 @@ void seq_erase_frame(struct os *s, struct ui *u, const struct input *in) {
     int trk = knob_follow(s, in, 1, s->erase_track, 0, SEQ_TRACKS);
     if (trk != s->erase_track) s->erase_track = trk, s->cursor_erase = 1;
     lcd_text(u, 0, KEY_ROW, "<Back>");
+    lcd_text(u, 8, KEY_ROW, "<Clear Sq>");
     lcd_text(u, 19, KEY_ROW, "<Do It>");
     lcd_rule(u, TITLE_ROW, "Erase");
     draw_labels(u, ERASE_LABELS, COUNT(ERASE_LABELS));

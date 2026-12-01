@@ -415,7 +415,7 @@ void os_init(struct os *s, struct engine *e) {
     s->padtpl_oct = 2; // pad note templates from C2
     s->led_style = 1; // colour A alone: red on the two-colour buttons
     lcd_set_scheme(SCREEN_MPC3000);
-    s->erase_pad = -1;
+    for (int i = 0; i < 16; i++) s->erase_pad_note[i] = -1;
     seq_init(&s->seq);
     s->tc_last = s->seq.tc;
     s->metro_on_mode = METRO_REC;
@@ -1294,9 +1294,9 @@ static void pad_up(struct os *s, int i) {
         seq_record_release_tuned(&s->seq, s->rec_note[i], s->rec_tune[i]);
         s->rec_note[i] = -1;
     }
-    if (s->erase_pad == i) {
-        seq_set_erase(&s->seq, -1);
-        s->erase_pad = -1;
+    if (s->erase_pad_note[i] >= 0) { // this pad's notes are kept again; the other pads held go on erasing
+        seq_unset_erase_level(&s->seq, s->erase_pad_note[i], s->erase_pad_tune[i], s->erase_pad_vel[i]);
+        s->erase_pad_note[i] = -1;
     }
     if (s->repeat_pad[i]) {
         seq_repeat_release(&s->seq, i);
@@ -1361,9 +1361,16 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
     }
     if (in->held & (1u << IN_ERASE)) { // erases this pad's notes as the sequence plays past them
         if (!s->erase_used) os_undo_save(s, "Erase"); // once for each hold of ERASE
-        seq_set_erase(&s->seq, note);
+        // Added to those already held: every pad held with ERASE erases. With 16 Levels the pads
+        // share one note: each erases only its own level (its tune, or its velocity).
+        int et = SEQ_ANY, ev = SEQ_ANY;
+        if (s->levels_on && type != TRACK_MIDI) {
+            if (s->levels_type == LEVELS_TUNE) et = tune;
+            else ev = vel;
+        }
+        seq_set_erase_level(&s->seq, note, et, ev);
         s->erase_used = 1;
-        s->erase_pad = i;
+        s->erase_pad_note[i] = note, s->erase_pad_tune[i] = et, s->erase_pad_vel[i] = ev;
         return;
     }
     if (s->screen == OS_MIXER || s->screen == OS_SENDS || s->screen == OS_INSERT) { // on the mixer a pad only picks its track's channel
@@ -1400,7 +1407,7 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
         select_pad(s, note);
         seq_live_midi(&s->seq, ch, out, vel);
         s->live_midi[i] = ch << 8 | out;
-        if (record && seq_record_hit_tuned(&s->seq, note, tune, vel) == 0) s->rec_note[i] = note, s->rec_tune[i] = tune;
+        if (record && seq_record_hit_late(&s->seq, note, tune, vel, in->pad_late_us[i]) == 0) s->rec_note[i] = note, s->rec_tune[i] = tune;
         return;
     }
     if (s->seq.repeat) { // Note Repeat plays the pad on the grid instead of now
@@ -1429,7 +1436,8 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
         if (id >= 0 && s->nlive_on < 32) s->live_on[s->nlive_on].id = id, s->live_on[s->nlive_on++].key = tune;
     }
     if (!record) return;
-    if (seq_record_hit_tuned(&s->seq, note, tune, vel) == 0) s->rec_note[i] = note, s->rec_tune[i] = tune;
+    // Recorded where it was played: the time it waited for this frame is taken off (see panel.c).
+    if (seq_record_hit_late(&s->seq, note, tune, vel, in->pad_late_us[i]) == 0) s->rec_note[i] = note, s->rec_tune[i] = tune;
 }
 
 static void handle_pads(struct os *s, struct ui *u, const struct input *in) {

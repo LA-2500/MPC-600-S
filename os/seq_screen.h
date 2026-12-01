@@ -16,6 +16,7 @@ int seq_program_pad(struct os *s, struct ui *u, int slot); // 1 when the hit fin
 void seq_erase_open(struct os *s);
 void seq_erase_frame(struct os *s, struct ui *u, const struct input *in);
 void seq_erase_pad(struct os *s, int note); // a pad hit picks the notes to erase
+void seq_clear_sequence(struct os *s, int n); // sequence n exactly as a new one (Erase's <Clear Sq>)
 void seq_copy_open(struct os *s);
 void seq_copy_frame(struct os *s, struct ui *u, const struct input *in);
 void seq_copy_pad(struct os *s, int pad); // a pad picks the sequence to copy to

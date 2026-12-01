@@ -3,6 +3,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+// How long the audio thread waits for the sequence lock before playing a block's notes a block late.
+#define LOCK_WAIT_NS 300000
 
 static const int TC_GRID[TC_COUNT] = {96, 64, 48, 32, 24, 16, 12, 8, 6, 4, 0};
 
@@ -76,7 +80,6 @@ void seq_init(struct seq *s) {
     s->count_bars = 1;
     s->click_rate = CLICK_4;
     s->click_volume = 100;
-    s->erase_note = -1;
     s->mute_next = 1; // Track Mute NEXT NOTE to start (Additional Settings 2)
     for (int i = 0; i < SEQ_COUNT; i++) seq_sequence_reset(&s->sequence[i], i);
 }
@@ -259,14 +262,15 @@ static int clamp_offset(double frames, int block) {
 struct block {
     struct engine *e;
     int frames;     // frames in this audio block
-    int late;       // catching up after a skipped block: everything plays at once
+    int late;       // catching up after a skipped block: what was due in it plays at once
+    int skipped;    // the frames of that skipped block (the span starts that far back)
     double tpf;     // ticks per frame
     double abs0;    // absolute tick at the start of the block
     double done;    // frames of this block already accounted for
 };
 
 static int offset_of(const struct block *b, double ticks_in) {
-    return b->late ? 0 : clamp_offset(b->done + ticks_in / b->tpf, b->frames);
+    return clamp_offset(b->done + ticks_in / b->tpf - b->skipped, b->frames);
 }
 
 static void cancel_pending(struct seq *s, int midi, int note, int channel, int key);
@@ -339,7 +343,10 @@ static void play_range(struct seq *s, const struct block *b, double start, doubl
         while (i < k->count && k->notes[i].tick < end) {
             struct seq_note *n = &k->notes[i];
             int replace = active && s->mode == SEQ_RECORDING && !n->fresh;
-            int erase = active && s->erase_note >= 0 && n->note == s->erase_note;
+            int erase = 0;
+            for (int x = 0; active && x < s->erase_n && !erase; x++)
+                erase = n->note == s->erase_on[x].note && (s->erase_on[x].tune == SEQ_ANY || n->tune == s->erase_on[x].tune) &&
+                        (s->erase_on[x].vel == SEQ_ANY || n->vel == s->erase_on[x].vel);
             if (replace || erase) {
                 memmove(n, n + 1, (size_t)(k->count - i - 1) * sizeof *n);
                 k->count--;
@@ -938,15 +945,30 @@ static void repeat_range(struct seq *s, const struct block *b, double start, dou
 void seq_audio_block(void *ctx, struct engine *e, int frames) {
     struct seq *s = ctx;
     if (pthread_mutex_trylock(&s->lock) != 0) {
-        s->missed += frames;
-        return;
+        // The screen holds it, almost always for a few microseconds: wait for it up to
+        // LOCK_WAIT_NS before giving up on this block (its notes would play a block late).
+        struct timespec t0, t;
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        int got = 0;
+        do {
+            if (pthread_mutex_trylock(&s->lock) == 0) {
+                got = 1;
+                break;
+            }
+            clock_gettime(CLOCK_MONOTONIC, &t);
+        } while ((t.tv_sec - t0.tv_sec) * 1000000000L + (t.tv_nsec - t0.tv_nsec) < LOCK_WAIT_NS);
+        if (!got) {
+            s->missed += frames;
+            s->skips++;
+            return;
+        }
     }
     if (s->stop_flush) {
         flush_pending(s, e);
         s->stop_flush = 0;
     }
     struct seq_sequence *q = &s->sequence[s->current];
-    struct block b = {.e = e, .frames = frames, .late = s->missed > 0, .abs0 = s->abs};
+    struct block b = {.e = e, .frames = frames, .late = s->missed > 0, .skipped = s->missed, .abs0 = s->abs};
     b.tpf = q->tempo10 / 10.0 / 60.0 * SEQ_PPQ / ENGINE_RATE;
     double span = (frames + s->missed) * b.tpf;
     s->missed = 0;
@@ -996,7 +1018,7 @@ void seq_audio_block(void *ctx, struct engine *e, int frames) {
             if (s->pos >= 0) {
                 s->mode = s->count_target;
                 if (s->sync_send) send1(s, 0xfa); // Start, on the first tick
-                s->zero_clock = clock + (long long)llround(b.done); // where the sequence's first tick sounds
+                s->zero_clock = clock + (long long)llround(b.done) - b.skipped; // where the sequence's first tick sounds
                 s->zero_seen = 1;
             }
             continue;
@@ -1038,7 +1060,8 @@ void seq_audio_block(void *ctx, struct engine *e, int frames) {
         } else {
             double loop = (double)(q->loop_bar - 1) * seq_bar_ticks(q);
             s->pos = loop < length ? loop : 0;
-            s->wrap_clock = clock + (long long)llround(b.done); // where the next pass begins (Live Looper)
+            s->wrap_clock = clock + (long long)llround(b.done) - b.skipped; // where the next pass begins (Live Looper)
+            s->wrap_abs = s->abs - remain; // and the tick count then, for hits read after it (seq_record_hit_late)
             s->wrap_count++;
         }
     }
@@ -1113,7 +1136,7 @@ void seq_stop(struct seq *s, int to_start) {
     s->song_on = 0;
     s->rec_arm = REC_ARM_OFF;
     s->next = -1;
-    s->erase_note = -1;
+    s->erase_n = 0;
     if (to_start || s->pos < 0) s->pos = 0;
     for (int i = 0; i < 256; i++) s->rec[i].open = 0;
     for (int i = 0; i < AUTO_PARAMS; i++) s->auto_live[i] = 0;
@@ -1162,19 +1185,36 @@ void seq_record_release(struct seq *s, int note) {
 }
 
 int seq_record_hit_tuned(struct seq *s, int note, int tune, int vel) {
+    return seq_record_hit_late(s, note, tune, vel, 0);
+}
+
+int seq_record_hit_late(struct seq *s, int note, int tune, int vel, int late_us) {
     int recorded = -1;
     tune = tune < -64 ? -64 : tune > 63 ? 63 : tune;
     pthread_mutex_lock(&s->lock);
+    struct seq_sequence *q = &s->sequence[s->current];
+    int length = seq_length(q);
+    // Where the hit was played: the panel's message waited late_us for the screen to read it,
+    // and the sequence moved on meanwhile (at most SEQ_LATE_MAX_US is made good).
+    late_us = late_us < 0 ? 0 : late_us > SEQ_LATE_MAX_US ? SEQ_LATE_MAX_US : late_us;
+    double back = late_us * 1e-6 * q->tempo10 / 10.0 / 60.0 * SEQ_PPQ;
+    double pos = s->pos - back, hit_abs = s->abs - back;
+    int before_wrap = 0; // played at the end of the pass before: the sequence has looped back since
+    if (back > 0 && (s->mode == SEQ_RECORDING || s->mode == SEQ_OVERDUB) && s->wrap_count > 0 && hit_abs < s->wrap_abs &&
+        s->wrap_abs - hit_abs <= back) {
+        pos = length - (s->wrap_abs - hit_abs);
+        before_wrap = pos >= 0 && pos < length;
+        if (!before_wrap) pos = s->pos;
+    }
     // A hit just before the downbeat, at the end of the count-in, belongs on beat one:
     // within half a Timing Correct step, or a 32nd with Timing Correct off.
     int grid = seq_tc_grid(s->tc);
     double early = grid > 0 ? grid / 2.0 : SEQ_PPQ / 8.0;
-    int counting = s->mode == SEQ_COUNT_IN && s->pos >= -early;
-    int recording = (s->mode == SEQ_RECORDING || s->mode == SEQ_OVERDUB) && s->pos >= 0;
+    int counting = (s->mode == SEQ_COUNT_IN || ((s->mode == SEQ_RECORDING || s->mode == SEQ_OVERDUB) && !before_wrap && pos < 0)) &&
+                   pos >= -early;
+    int recording = (s->mode == SEQ_RECORDING || s->mode == SEQ_OVERDUB) && pos >= 0;
     if ((recording || counting) && note >= 0 && note < 128) {
-        struct seq_sequence *q = &s->sequence[s->current];
-        int length = seq_length(q);
-        uint32_t tick = seq_correct(s, counting ? 0 : (uint32_t)s->pos, length);
+        uint32_t tick = seq_correct(s, counting ? 0 : (uint32_t)pos, length);
         struct seq_note *n = insert_note(&q->track[s->track], tick);
         if (n) {
             n->note = (uint8_t)note;
@@ -1183,7 +1223,8 @@ int seq_record_hit_tuned(struct seq *s, int note, int tune, int vel) {
             n->dur = SEQ_PPQ / 4; // until the pad is released
             // Corrected ahead of the play position, or around the loop: the hit already
             // sounded live, so this pass must not play it again.
-            n->fresh = counting || tick >= s->pos || tick + (uint32_t)SEQ_PPQ < s->pos;
+            // A hit from the end of the pass before is not: this pass reaches it later.
+            n->fresh = counting || (!before_wrap && (tick >= s->pos || tick + (uint32_t)SEQ_PPQ < s->pos));
             int r = rec_index(note, tune);
             s->rec[r].open = 1;
             s->rec[r].seq = s->current;
@@ -1191,7 +1232,7 @@ int seq_record_hit_tuned(struct seq *s, int note, int tune, int vel) {
             s->rec[r].note = note;
             s->rec[r].tune = tune;
             s->rec[r].tick = tick;
-            s->rec[r].abs = s->abs;
+            s->rec[r].abs = hit_abs;
             recorded = 0;
         }
     }
@@ -1219,10 +1260,33 @@ void seq_record_release_tuned(struct seq *s, int note, int tune) {
     pthread_mutex_unlock(&s->lock);
 }
 
-void seq_set_erase(struct seq *s, int note) {
+void seq_set_erase_level(struct seq *s, int note, int tune, int vel) {
     pthread_mutex_lock(&s->lock);
-    s->erase_note = s->mode == SEQ_STOPPED ? -1 : note;
+    if (note < 0 || note >= 128) {
+        s->erase_n = 0;
+    } else if (s->mode != SEQ_STOPPED) {
+        int have = 0;
+        for (int x = 0; x < s->erase_n && !have; x++)
+            have = s->erase_on[x].note == note && s->erase_on[x].tune == tune && s->erase_on[x].vel == vel;
+        if (!have && s->erase_n < 16) s->erase_on[s->erase_n].note = note, s->erase_on[s->erase_n].tune = tune, s->erase_on[s->erase_n++].vel = vel;
+    }
     pthread_mutex_unlock(&s->lock);
+}
+
+void seq_unset_erase_level(struct seq *s, int note, int tune, int vel) {
+    pthread_mutex_lock(&s->lock);
+    for (int x = 0; x < s->erase_n;)
+        if (s->erase_on[x].note == note && s->erase_on[x].tune == tune && s->erase_on[x].vel == vel) s->erase_on[x] = s->erase_on[--s->erase_n];
+        else x++;
+    pthread_mutex_unlock(&s->lock);
+}
+
+void seq_set_erase(struct seq *s, int note) {
+    seq_set_erase_level(s, note, SEQ_ANY, SEQ_ANY);
+}
+
+void seq_unset_erase(struct seq *s, int note) {
+    seq_unset_erase_level(s, note, SEQ_ANY, SEQ_ANY);
 }
 
 static int by_tick(const void *a, const void *b) {

@@ -136,6 +136,8 @@ struct seq {
     double pos;  // ticks into the sequence, negative during the count-in
     double abs;  // ticks since start-up, for note lengths
     int missed;  // audio frames skipped while the UI held the lock
+    volatile unsigned skips; // audio blocks the sequence missed so (its notes a block late), for the log
+    double wrap_abs;          // abs where the sequence last looped back
     unsigned char kit_s600[ENGINE_PROGRAMS]; // programs whose Type is S600: they play as S600 on DRUM tracks too
     // The Mute page's PAD MUTE and PAD SOLO, a program's pads at a time: a muted pad's notes do not
     // play from the sequence; with any pad of a program soloed, only its soloed pads do.
@@ -145,7 +147,12 @@ struct seq {
     long long wrap_clock; // the engine clock frame where the sequence last looped back
     int wrap_count;       // how many times it has looped back since the OS started
     int stop_flush;
-    int erase_note; // while ERASE and a pad are held during playback, or -1
+    // The pads held with ERASE during playback, several at once: each erases its note, and with
+    // 16 Levels only its own level (tune or velocity; SEQ_ANY: any).
+    struct {
+        int note, tune, vel;
+    } erase_on[16];
+    int erase_n;
     struct {
         int open, seq, track, note, tune;
         uint32_t tick;
@@ -230,8 +237,16 @@ int seq_record_hit(struct seq *s, int note, int vel); // 0 when it was recorded
 void seq_record_release(struct seq *s, int note);
 // The same for a pad played `tune` semitones from its pitch.
 int seq_record_hit_tuned(struct seq *s, int note, int tune, int vel);
+// The same, for a hit played late_us before now (read late from the panel): recorded where it was played.
+#define SEQ_LATE_MAX_US 60000
+int seq_record_hit_late(struct seq *s, int note, int tune, int vel, int late_us);
 void seq_record_release_tuned(struct seq *s, int note, int tune);
-void seq_set_erase(struct seq *s, int note);
+#define SEQ_ANY (-1000)
+void seq_set_erase(struct seq *s, int note);   // its notes erased as the sequence passes them; -1: none at all
+void seq_unset_erase(struct seq *s, int note); // that pad let go: its notes no longer
+// The same for one 16 Levels pad: only the notes at that tune and/or velocity (SEQ_ANY: any).
+void seq_set_erase_level(struct seq *s, int note, int tune, int vel);
+void seq_unset_erase_level(struct seq *s, int note, int tune, int vel);
 void seq_live_midi(struct seq *s, int channel, int note, int vel); // vel 0 is note off
 void seq_send_cc(struct seq *s, int channel, int cc, int value);
 int seq_add_note(struct seq *s, int sequence, int track, uint32_t tick, int note, int vel, int dur);

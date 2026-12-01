@@ -18,8 +18,8 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.0L"
-#define OS_VERSION "LA Version " OS_NUMBER " (11/30/26)" // 26 columns: a four-digit year will not fit
+#define OS_NUMBER "2.0M"
+#define OS_VERSION "LA Version " OS_NUMBER " (12/01/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
 #define OS_POWER_FORCE_MS 15000 // if an orderly shutdown has not finished by then, cut the power
@@ -345,6 +345,7 @@ struct os {
     unsigned char erase_notes[128];
     int erase_count;
     int erase_return;
+    int erase_clear_ask; // the Erase page's <Clear Sq> asking: 1 while it asks
     int copy_from, copy_to, copy_ask, cursor_copy; // Copy Sequence (Shift+B3 on the main page)
     int copy_return;    // the screen Copy Sequence goes back to
     // Copy Events (SHIFT + ERASE), after the MPC3000's Edit 6: from a sequence and track (0 all),
@@ -390,7 +391,8 @@ struct os {
     int ntaps;
     int rec_note[16];  // note being recorded under each physical pad, or -1
     int live_midi[16]; // channel << 8 | note sounding out of MIDI under each pad, or -1
-    int erase_pad;     // the pad held with ERASE, or -1
+    int erase_pad_note[16]; // the note each pad held with ERASE is erasing, or -1 (several pads at once)
+    int erase_pad_tune[16], erase_pad_vel[16]; // and its 16 Levels level (SEQ_ANY: every level)
     int erase_used;    // a pad was hit with ERASE held, so letting go of ERASE erases nothing more
     int erase_ask;     // the erase prompt for recorded fader moves: 0 closed, else 1 + the AUTO_* value
     int erase_this;    // whether that value itself has recorded moves (else only <All> is offered)
@@ -668,6 +670,10 @@ int disk_mpc_project_load(struct os *s, const char *path, int *programs, int *se
 // program with sounds, a WAV for each sample. Returns 0 or -1; *dropped: pads, tracks or notes an
 // MPC has no room for (pads past D16, tracks past 64).
 int disk_mpc_project_save(struct os *s, const char *dir, const char *name, int *programs, int *sequences, int *dropped);
+// The MPC2500's pad Level / mixer level (0..100) against our pad Volume, by loudness (mpcsave.c).
+double mpc2500_level_db(double v);
+int mpc2500_level_for_volume(int volume);
+int mpc2500_volume_for_level(int level, int mixer);
 int disk_seq_load(struct os *s, int which, const char *path); // into sequence `which`, replacing it
 int disk_export(struct os *s, int song, int which, int tracks, int mix, const char *dir); // files written
 int disk_busy(const struct os *s); // an export is running

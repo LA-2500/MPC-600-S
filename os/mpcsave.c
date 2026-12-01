@@ -106,6 +106,38 @@ static int write_wav(const char *path, const struct sample *x, int32_t start, in
     return ok ? 0 : -1;
 }
 
+// The MPC2500's pad Level and mixer level (0..100) as loudness, measured on Akai OS 1.24 in the
+// MPC2500 emulator (a full-scale square, one value at a time, the other at 100): dB at 0, 5 ... 100.
+// The two multiply (Level 50 with mixer 50 sounds as 25), and the curve is far steeper than our
+// pad Volume's (volume squared: 50 is -12 dB here, -20.3 dB there), so a volume written as is
+// played quieter on the MPC2500.
+static const float MPC2500_DB[21] = {-120.0f, -53.43f, -43.89f, -38.49f, -35.19f, -32.03f, -29.39f, -26.81f, -24.51f, -22.38f, -20.28f,
+                                     -18.30f,  -16.36f, -14.42f, -12.53f, -10.68f, -8.84f,  -7.02f,  -5.20f,  -3.40f,  0.0f};
+
+double mpc2500_level_db(double v) {
+    if (v <= 0) return -120.0;
+    if (v >= 100) return 0.0;
+    int i = (int)(v / 5);
+    double f = v / 5 - i;
+    return MPC2500_DB[i] + (MPC2500_DB[i + 1] - MPC2500_DB[i]) * f;
+}
+
+int mpc2500_level_for_volume(int volume) { // our pad Volume to the MPC2500 Level that sounds the same
+    if (volume <= 0) return 0;
+    if (volume >= 100) return 100;
+    double db = 40.0 * log10(volume / 100.0);
+    int best = 100;
+    for (int v = 0; v <= 100; v++)
+        if (fabs(mpc2500_level_db(v) - db) < fabs(mpc2500_level_db(best) - db)) best = v;
+    return best;
+}
+
+int mpc2500_volume_for_level(int level, int mixer) { // the MPC2500's Level and mixer level to our Volume
+    double v = level * mixer / 100.0;
+    if (v <= 0) return 0;
+    return clampi((int)lround(100.0 * pow(10.0, mpc2500_level_db(v) / 40.0)), 0, 100);
+}
+
 static int to_level(int ms) { // milliseconds to the MPC's 0..100 (100: three seconds, as loaded)
     return clampi((int)lround(sqrt(ms / 0.3)), 0, 100); // (the inverse of disk.c mpc_ms: 100 is 3 s)
 }
@@ -180,7 +212,7 @@ int disk_mpc_project_save(struct os *s, const char *dir, const char *name, int *
             unsigned char *o = b + 0x18 + pad * 0xa4;
             memset(o, 0, 16);
             memcpy(o, snames[si], strlen(snames[si]));
-            o[0x11] = 100;
+            o[0x11] = (unsigned char)mpc2500_level_for_volume(p->volume); // the pad's Level, as loud as here; the mixer at 100
             o[0x62] = 1; // as the MPC sets it on a pad with a sample
             int cents = clampi(p->semi * 100 + p->fine, -3600, 3600);
             o[0x14] = (unsigned char)(cents & 0xff), o[0x15] = (unsigned char)((cents >> 8) & 0xff);
@@ -193,7 +225,7 @@ int disk_mpc_project_save(struct os *s, const char *dir, const char *name, int *
                    : p->filter == FILTER_HP2 || p->filter == FILTER_HP4 ? 3 : 1;
             o[0x71] = (unsigned char)ft, o[0x72] = (unsigned char)clampi(ft ? p->cutoff : 100, 0, 100);
             o[0x73] = (unsigned char)clampi(ft ? p->reso : 0, 0, 100);
-            o[0x8f] = (unsigned char)clampi(p->volume, 0, 100);
+            o[0x8f] = 100;
             o[0x90] = (unsigned char)clampi(p->pan + 50, 0, 100);
         }
         mpc_name(pg->name[0] ? pg->name : "PROGRAM", pnames[nprog]);

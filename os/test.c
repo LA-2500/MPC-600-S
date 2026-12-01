@@ -467,6 +467,68 @@ static void tap(int button) {
     frame(&in);
 }
 
+static int count_note(const struct seq_track *k, int note) {
+    int c = 0;
+    for (int i = 0; i < k->count; i++) c += k->notes[i].note == note;
+    return c;
+}
+
+// Live erase, through the screen as the panel gives it: ERASE + pads held for a while, let go
+// in either order. Only the held pads' notes passed meanwhile go; every other note stays, and
+// nothing more goes once they are let go (a tester: "other notes erased after letting go").
+static void test_live_erase_keeps_others(void) {
+    for (int order = 0; order < 3; order++) {
+        struct seq_track *k = &os.seq.sequence[os.seq.current].track[os.seq.track];
+        for (int t = 0; t < 32; t++) // 8 bars of 16ths would be long: quarter notes, pads 1-4
+            for (int p = 0; p < 4; p++) seq_add_note(&os.seq, os.seq.current, os.seq.track, (uint32_t)(t * SEQ_PPQ / 4 + 3), os.bank * 16 + p, 100, 12);
+        int before[4];
+        for (int p = 0; p < 4; p++) before[p] = count_note(k, os.bank * 16 + p);
+        seq_play(&os.seq, 1);
+        struct input in = blank();
+        in.held = in.down = 1u << IN_ERASE;
+        frame(&in);
+        in = blank(), in.held = 1u << IN_ERASE;
+        in.pad_hit[0] = 100, in.pad_down[0] = 1;
+        if (order == 2) in.pad_hit[1] = 90, in.pad_down[1] = 1; // two pads at once
+        frame(&in);
+        for (int f = 0; f < 60; f++) { // held about 0.17 s
+            in = blank(), in.held = 1u << IN_ERASE, in.pad_down[0] = 1;
+            if (order == 2) in.pad_down[1] = 1;
+            frame(&in);
+        }
+        if (order == 1) { // ERASE let go first, the pad a moment later
+            in = blank(), in.up = 1u << IN_ERASE, in.pad_down[0] = 1;
+            frame(&in);
+            in = blank(), in.pad_release[0] = 1;
+            frame(&in);
+        } else {
+            in = blank(), in.held = 1u << IN_ERASE, in.pad_release[0] = 1;
+            if (order == 2) in.pad_release[1] = 1;
+            frame(&in);
+            in = blank(), in.up = 1u << IN_ERASE;
+            frame(&in);
+        }
+        int gone0 = before[0] - count_note(k, os.bank * 16);
+        CHECK(gone0 > 0 && gone0 < before[0]);
+        CHECK(os.seq.erase_n == 0);
+        for (int f = 0; f < 3000; f++) { // on through the loop and back: nothing more goes
+            in = blank();
+            frame(&in);
+        }
+        CHECK(before[0] - count_note(k, os.bank * 16) == gone0);
+        if (order == 2) CHECK(count_note(k, os.bank * 16 + 1) < before[1]);
+        else CHECK(count_note(k, os.bank * 16 + 1) == before[1]);
+        CHECK(count_note(k, os.bank * 16 + 2) == before[2] && count_note(k, os.bank * 16 + 3) == before[3]);
+        seq_stop(&os.seq, 1);
+        CHECK(os.seq.erase_n == 0);
+        for (int p = 0; p < 4; p++) { // empty again for the next order
+            int n = os.bank * 16 + p;
+            for (int i = k->count - 1; i >= 0; i--)
+                if (k->notes[i].note == n) memmove(&k->notes[i], &k->notes[i + 1], (size_t)(k->count - i - 1) * sizeof *k->notes), k->count--;
+        }
+    }
+}
+
 static void shift_pad16(void) { // SHIFT + Pad 16: Save/Load
     struct input in = blank();
     in.held = 1u << IN_SHIFT, in.shift = 1;
@@ -1343,6 +1405,68 @@ static void test_seq_record(void) {
     CHECK(os.seq.mode == SEQ_STOPPED && os.seq.rec_arm == REC_ARM_OFF && os.seq.pos == 0);
 }
 
+static void frame(struct input *in);
+// 16 Levels: the pads share one note, and ERASE with a pad erases only that pad's level.
+static void test_live_erase_levels(void) {
+    seq_fresh();
+    load_pad(0);
+    struct seq_track *k = &os.seq.sequence[0].track[0];
+    os.seq.metronome = METRO_OFF;
+    os.levels_on = 1, os.levels_type = LEVELS_TUNE, os.levels_pad = 0, os.levels_root = 0;
+    for (int t = 0; t < 8; t++)
+        for (int tu = 0; tu < 3; tu++) {
+            seq_add_note(&os.seq, 0, 0, (uint32_t)(t * SEQ_PPQ / 2 + 5), 0, 100, 12);
+            k->notes[k->count - 1].tune = (int8_t)tu; // (added last at its tick: the newest)
+        }
+    int n = k->count;
+    seq_play(&os.seq, 1);
+    struct input in = blank();
+    in.held = in.down = 1u << IN_ERASE, in.pad_hit[1] = 100, in.pad_down[1] = 1; // pad 2: tune +1
+    frame(&in);
+    for (int f = 0; f < 800; f++) {
+        in = blank(), in.held = 1u << IN_ERASE, in.pad_down[1] = 1;
+        frame(&in);
+    }
+    in = blank(), in.pad_release[1] = 1, in.up = 1u << IN_ERASE;
+    frame(&in);
+    seq_stop(&os.seq, 1);
+    int t0 = 0, t1 = 0, t2 = 0;
+    for (int i = 0; i < k->count; i++) t0 += k->notes[i].tune == 0, t1 += k->notes[i].tune == 1, t2 += k->notes[i].tune == 2;
+    CHECK(t1 < 8 && t0 == 8 && t2 == 8 && k->count == n - (8 - t1));
+    os.levels_on = 0;
+}
+
+// A hit read late from the panel is recorded where it was played (2.0M), also when the
+// sequence looped back in between: then at the end of the pass before.
+static void test_seq_record_late(void) {
+    seq_fresh();
+    load_pad(0);
+    struct seq_track *k = &os.seq.sequence[0].track[0];
+    os.seq.metronome = METRO_OFF;
+    os.seq.tc = TC_OFF;
+    seq_rec_button(&os.seq); // overdub
+    seq_play(&os.seq, 1);
+    render_until_tick(SEQ_PPQ * 2);
+    double per_ms = os.seq.sequence[0].tempo10 / 10.0 / 60.0 * SEQ_PPQ / 1000.0, at = os.seq.pos;
+    CHECK(seq_record_hit_late(&os.seq, 3, 0, 100, 20000) == 0);
+    int want = (int)(at - 20 * per_ms);
+    CHECK(k->count == 1 && abs((int)k->notes[0].tick - want) <= 1);
+    double start = os.seq.pos;
+    render_until_tick(start + 24);
+    seq_record_release_tuned(&os.seq, 3, 0);
+    CHECK(k->notes[0].dur >= 24 + 20 * per_ms - 2 && k->notes[0].dur <= 24 + 20 * per_ms + 3); // from when it was played
+    // Looped back just before the hit was read: it goes at the end of the sequence, and plays there.
+    int len = seq_length(&os.seq.sequence[0]);
+    render_until_wrap();
+    double past = os.seq.pos; // ticks since the loop point
+    CHECK(seq_record_hit_late(&os.seq, 4, 0, 100, (int)((past + 5 * per_ms) / per_ms * 1000)) == 0);
+    struct seq_note *n = 0;
+    for (int i = 0; i < k->count; i++)
+        if (k->notes[i].note == 4) n = &k->notes[i];
+    CHECK(n && (int)n->tick >= len - (int)(5 * per_ms) - 2 && (int)n->tick < len && !n->fresh);
+    seq_stop(&os.seq, 1);
+}
+
 static void test_seq_count_in_and_click(void) {
     seq_fresh();
     os.seq.count_in = 1;
@@ -1381,6 +1505,42 @@ static void test_seq_erase_and_catch_up(void) {
     render_until_tick(SEQ_PPQ * 4);
     CHECK(k->count == 2); // only the pad held with ERASE goes; the first one had already played
     seq_set_erase(&os.seq, -1);
+
+    // Several pads held with ERASE: each one's notes go (2.0M); a pad let go keeps its notes again.
+    seq_fresh();
+    load_pad(0);
+    k = &os.seq.sequence[0].track[0];
+    for (int t = 0; t < 4; t++) {
+        seq_add_note(&os.seq, 0, 0, (uint32_t)(t * SEQ_PPQ + 10), 0, 100, 24);
+        seq_add_note(&os.seq, 0, 0, (uint32_t)(t * SEQ_PPQ + 10), 1, 100, 24);
+        seq_add_note(&os.seq, 0, 0, (uint32_t)(t * SEQ_PPQ + 10), 2, 100, 24);
+    }
+    seq_play(&os.seq, 1);
+    render(16);
+    seq_set_erase(&os.seq, 0), seq_set_erase(&os.seq, 1);
+    render_until_tick(SEQ_PPQ * 2);
+    seq_unset_erase(&os.seq, 1);
+    render_until_tick(SEQ_PPQ * 4);
+    int n0 = 0, n1 = 0, n2 = 0;
+    for (int i = 0; i < k->count; i++) n0 += k->notes[i].note == 0, n1 += k->notes[i].note == 1, n2 += k->notes[i].note == 2;
+    CHECK(n0 == 0 && n1 == 2 && n2 == 4);
+    seq_stop(&os.seq, 1);
+    CHECK(os.seq.erase_n == 0);
+
+    // Erase's <Clear Sq>: the sequence exactly as a new one, at Start BPM and Start Bars.
+    seq_fresh();
+    os.start_bpm10 = 935, os.start_bars = 4;
+    struct seq_sequence *cq = &os.seq.sequence[3];
+    seq_add_note(&os.seq, 3, 5, 20, 7, 100, 24);
+    snprintf(cq->name, sizeof cq->name, "Mine");
+    cq->tempo10 = 1500, cq->bars = 9, cq->sig_num = 3, cq->loop_bar = 0, cq->track[5].level = 40, cq->track[5].type = TRACK_MIDI;
+    seq_clear_sequence(&os, 3);
+    struct seq_sequence fresh_q;
+    memset(&fresh_q, 0, sizeof fresh_q);
+    seq_sequence_reset(&fresh_q, 3);
+    fresh_q.tempo10 = 935, fresh_q.bars = 4;
+    CHECK(memcmp(cq, &fresh_q, sizeof fresh_q) == 0);
+    CHECK(!seq_used(cq) && !strcmp(cq->name, "Sequence04"));
 
     seq_fresh();
     load_pad(0);
@@ -2414,6 +2574,8 @@ static void test_erase_screen(const char *shot_dir) {
     frame(&in);
     CHECK(os.screen == OS_MAIN);
     seq_stop(&os.seq, 1);
+    test_live_erase_keeps_others();
+    test_live_erase_levels();
 
     // On the main screen the fader sets the field the cursor is on.
     os.cursor_play = 1; // BPM
@@ -7203,7 +7365,16 @@ static void test_seq_files(const char *shot_dir) {
     int layers;
     CHECK(disk_mpc_program_load(&os, 2, p, &layers) == 1 && layers == 0);
     const struct os_pad *pp = &os.programs[2].pads[0];
-    CHECK(pp->s && pp->p.volume == 80 && pp->p.pan == 10 && pp->p.semi == -1 && pp->p.fine == 0 && pp->p.mute_group == 2);
+    // Mixer 80 on the MPC2500 is -8.8 dB (measured), our Volume 60 (-8.9 dB): as loud as there.
+    CHECK(pp->s && pp->p.volume == 60 && pp->p.pan == 10 && pp->p.semi == -1 && pp->p.fine == 0 && pp->p.mute_group == 2);
+    // Our Volume out as the MPC2500 Level that sounds the same (mixer left at 100), and back.
+    CHECK(mpc2500_level_for_volume(100) == 100 && mpc2500_level_for_volume(0) == 0);
+    CHECK(mpc2500_level_for_volume(50) == 71); // -12.0 dB here; Level 71 is -12.2 dB there
+    CHECK(mpc2500_level_for_volume(80) == 94); // -3.9 dB here; Level 94 is -3.8 dB there
+    for (int v = 5; v <= 100; v += 5) {
+        int back = mpc2500_volume_for_level(mpc2500_level_for_volume(v), 100);
+        CHECK(abs(back - v) <= 2);
+    }
     CHECK(pp->p.start == 100 && pp->p.end == 2000); // the trim from the MPC
     CHECK(!strcmp(os.programs[2].name, "TESTPGM") && os.program == 0);
     // The whole project: TESTPGM into the first empty program, then its sequence into the first empty
@@ -8667,11 +8838,12 @@ static void test_panel_input(void) {
         const unsigned char soft[3] = {0x99, INPUT_PAD_NOTE[0], 8}, hard[3] = {0x99, INPUT_PAD_NOTE[0], 120},
                             ghost[3] = {0x99, INPUT_PAD_NOTE[1], 20}, real[3] = {0x99, INPUT_PAD_NOTE[2], 70};
         d2.ctl_ms = 0; // long after the knob turns above
-        unsigned before = d2.rejected;
+        unsigned before = d2.light; // counted apart from the noise (the log shows them apart)
         input_begin(&i2, &d2), input_push(&d2, &i2, soft);
-        CHECK(i2.pad_hit[0] < 0 && d2.rejected == before + 1);
+        CHECK(i2.pad_hit[0] < 0 && d2.light == before + 1);
         input_push(&d2, &i2, hard), input_push(&d2, &i2, ghost), input_push(&d2, &i2, real);
-        CHECK(i2.pad_hit[0] == 120 && i2.pad_hit[1] < 0 && i2.pad_hit[2] == 70 && d2.rejected == before + 2);
+        CHECK(i2.pad_hit[0] == 120 && i2.pad_hit[1] < 0 && i2.pad_hit[2] == 70 && d2.light == before + 2);
+        CHECK(i2.pad_us[0] > 0 && i2.pad_late_us[0] == 0); // the time it came; no wait in the tests
         panel_set_pad_threshold(5);
         for (int q = 0; q < 16; q++) d2.pad_on_ms[q] = 0; // long after the hard hit
         input_begin(&i2, &d2), input_push(&d2, &i2, (const unsigned char[3]){0x99, INPUT_PAD_NOTE[5], 8});
@@ -10673,6 +10845,7 @@ int main(int argc, char **argv) {
     test_seq_long_note_next_pass();
     test_seq_correct();
     test_seq_record();
+    test_seq_record_late();
     test_seq_count_in_and_click();
     test_seq_erase_and_catch_up();
     test_seq_midi_track();

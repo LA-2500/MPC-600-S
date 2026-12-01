@@ -60,21 +60,43 @@ static void audio_poll(void) {
     }
     char note[400];
     if (panel_take_note(note, sizeof note)) log_line(note);
-    static unsigned xr, gt, pb, rj;
+    // Once a minute while pads are played: how long their hits waited for the screen to read
+    // them, and how many sequencer blocks played a block late (the screen held the sequence).
+    static time_t timing_logged;
+    static unsigned skips_logged;
+    struct timespec tn;
+    clock_gettime(CLOCK_MONOTONIC, &tn);
+    if (!timing_logged) timing_logged = tn.tv_sec;
+    if (tn.tv_sec - timing_logged >= 60) {
+        unsigned hits, over10, max_ms, sk = os.seq.skips;
+        panel_pad_timing(&hits, &over10, &max_ms);
+        if (hits || sk != skips_logged) {
+            char line[160];
+            snprintf(line, sizeof line, "t=%lds pad hits %u, waited over 10 ms %u, longest wait %u ms; sequencer late blocks %u (+%u)",
+                     (long)tn.tv_sec, hits, over10, max_ms, sk, sk - skips_logged);
+            log_line(line);
+        }
+        timing_logged = tn.tv_sec, skips_logged = sk;
+    }
+    static unsigned xr, gt, pb, rj, lt, ui, uo;
     static int spk = -2;
     static time_t logged;
-    unsigned x = alsa_out_xruns(), g = engine_guard_trips(), b = panel_pad_bounces(), j = panel_rejected();
+    unsigned x = alsa_out_xruns(), g = engine_guard_trips(), b = panel_pad_bounces(), j = panel_rejected(), l = panel_light();
+    unsigned go, gi = alsa_out_usb_gaps(&go);
     int sp = alsa_out_speaker_on();
-    if (x == xr && g == gt && sp == spk && b == pb && j == rj) return;
+    if (x == xr && g == gt && sp == spk && b == pb && j == rj && l == lt && gi == ui && go == uo) return;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     if (now.tv_sec == logged && sp == spk) return;
     logged = now.tv_sec;
-    char line[192];
-    snprintf(line, sizeof line, "t=%lds dropouts %u (+%u), guard %u (+%u), pad bounces %u, noise ignored %u, speaker %s",
-             (long)now.tv_sec, x, x - xr, g, g - gt, b, j, sp > 0 ? "on" : sp == 0 ? "off" : "?");
+    char line[320];
+    snprintf(line, sizeof line,
+             "t=%lds dropouts %u (+%u), USB in gaps %u, USB out gaps %u, guard %u (+%u), pad bounces %u, light pads ignored %u (under Pad Thresh %d), "
+             "noise ignored %u, Input Thru %s, speaker %s",
+             (long)now.tv_sec, x, x - xr, gi, go, g, g - gt, b, l, panel_pad_threshold(), j, os.input_thru ? "on" : "off",
+             sp > 0 ? "on" : sp == 0 ? "off" : "?");
     log_line(line);
-    xr = x, gt = g, spk = sp, pb = b, rj = j;
+    xr = x, gt = g, spk = sp, pb = b, rj = j, lt = l, ui = gi, uo = go;
 }
 
 // A recording of the real MPC3000 click, if one is on the card, replaces the built-in one:

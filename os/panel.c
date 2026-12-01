@@ -66,6 +66,20 @@ static long long clock_ms(void) {
     return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+static long long clock_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+// When the message being handled came from the panel (microseconds; 0: now, as in the tests).
+// The filters below time things by it, not by when the screen got to the message: a quick
+// press and release read together after a long frame were held 0 ms, and taken for a glitch.
+static long long msg_us;
+static long long msg_now(void) {
+    return msg_us ? msg_us / 1000 : clock_ms();
+}
+
 // ---- Input ----
 
 int input_down(const struct input *in, int button) {
@@ -85,6 +99,10 @@ static int pad_threshold = 30; // presses lighter than this are noise (Pad Thres
 
 void panel_set_pad_threshold(int velocity) {
     pad_threshold = velocity < 1 ? 1 : velocity > 60 ? 60 : velocity;
+}
+
+int panel_pad_threshold(void) {
+    return pad_threshold;
 }
 
 #define CTL_GUARD_MS 400 // after a knob or slider movement
@@ -109,7 +127,7 @@ static void pad_message(struct input_dev *dev, struct input *in, int kind, int n
         return;
     }
     if (kind == 0x90 && value > 0 && value < pad_threshold) { // too light: noise, or a brush
-        if (dev) dev->rejected++;
+        if (dev) dev->light++;
         return;
     }
     // PAD BANK held: pads 1-8 jump to banks A-H, and play nothing; 9-16 do nothing.
@@ -124,7 +142,7 @@ static void pad_message(struct input_dev *dev, struct input *in, int kind, int n
         return;
     }
     if (kind == 0x90 && value > 0) { // pressed
-        long long now = clock_ms();
+        long long now = msg_now();
         if (dev && dev->pad_down[p] && now - dev->pad_on_ms[p] < 100) { // sent again, still held
             dev->pad_bounces++;
             return;
@@ -138,6 +156,7 @@ static void pad_message(struct input_dev *dev, struct input *in, int kind, int n
         if (dev) dev->pad_on_vel[p] = value;
         if (dev) dev->pad_down[p] = 1, dev->pad_on_ms[p] = now, dev->pad_hit_ms = now;
         in->pad_hit[p] = value, in->pad_down[p] = 1;
+        in->pad_us[p] = msg_us ? msg_us : clock_us();
     } else if (kind == 0x80 || (kind == 0x90 && value == 0)) {
         if (dev && dev->pad_eaten[p]) { // the release of a pad pressed for a bank jump
             dev->pad_eaten[p] = 0;
@@ -150,10 +169,12 @@ static void pad_message(struct input_dev *dev, struct input *in, int kind, int n
 
 // The panel's last raw bytes, and a note of them when KNOB FX is pressed: a tester saw Input
 // Effects open by itself, so the log shows what arrived just before (panel_take_note).
+// The raw bytes are kept by the reader thread, under the queue's lock (see the reader below).
 static unsigned char raw_ring[48];
 static unsigned raw_count;
 static char raw_note[400];
 static long long raw_start;
+static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void raw_keep(unsigned char c) {
     raw_ring[raw_count++ % sizeof raw_ring] = c;
@@ -162,9 +183,11 @@ static void raw_keep(unsigned char c) {
 static void raw_snapshot(const char *what) {
     if (!raw_start) raw_start = clock_ms();
     int at = snprintf(raw_note, sizeof raw_note, "t=%llds %s; last bytes:", (clock_ms() - raw_start) / 1000, what);
+    pthread_mutex_lock(&queue_lock);
     unsigned n = raw_count < sizeof raw_ring ? raw_count : (unsigned)sizeof raw_ring;
     for (unsigned i = raw_count - n; i != raw_count && at < (int)sizeof raw_note - 4; i++)
         at += snprintf(raw_note + at, sizeof raw_note - at, " %02x", raw_ring[i % sizeof raw_ring]);
+    pthread_mutex_unlock(&queue_lock);
 }
 
 int panel_take_note(char *out, size_t n) {
@@ -191,7 +214,7 @@ static void button_message(struct input_dev *dev, struct input *in, int kind, in
     unsigned bit = 1u << b;
     if (dev && b == IN_KNOB_FX && kind == 0x90) raw_snapshot(value == 127 ? "KNOB FX note-on" : "KNOB FX note");
     if (dev && (bit & CONFIRM_BUTTONS)) {
-        long long now = clock_ms();
+        long long now = msg_now();
         if (kind == 0x90 && value == 127) { // a press, maybe: kept until its release
             if (dev->confirm_pending & bit) dev->ghosts++; // the last one never released: not a press
             dev->confirm_pending |= bit;
@@ -225,7 +248,7 @@ static void button_message(struct input_dev *dev, struct input *in, int kind, in
     if (kind == 0x90 && value == 127) { // a press (other velocities are not the panel's presses)
         // The cursor's and the page's buttons, just after a knob or the slider moved: the panel shaking.
         unsigned shaken = (1u << IN_ENCODER) | (1u << IN_B1) | (1u << IN_B2) | (1u << IN_B3) | (1u << IN_MINUS) | (1u << IN_PLUS);
-        long long t = clock_ms();
+        long long t = msg_now();
         int after_knob = dev && dev->knob_ms && t - dev->knob_ms < BUTTON_SHAKE_MS;
         if (dev && (bit & shaken) && !(dev->held & bit) && after_knob) {
             dev->ghosts++;
@@ -235,9 +258,9 @@ static void button_message(struct input_dev *dev, struct input *in, int kind, in
             in->down |= bit;
             if (b == IN_ENCODER) in->encoder_press = 1;
         }
-        if (b == IN_ENCODER && dev) dev->ctl_ms = clock_ms();
+        if (b == IN_ENCODER && dev) dev->ctl_ms = msg_now();
         in->held |= bit;
-        if (dev) dev->held |= bit, dev->confirm_ms[b] = clock_ms();
+        if (dev) dev->held |= bit, dev->confirm_ms[b] = msg_now();
     } else if (kind == 0x80 || (kind == 0x90 && value == 0)) {
         // A release with no press before it is a stray message, not a release: ERASE, for one,
         // acts on its release, and a lone one opened the Erase page.
@@ -246,7 +269,7 @@ static void button_message(struct input_dev *dev, struct input *in, int kind, in
             return;
         }
         // ERASE's tap acts on the release: shorter than a finger's press, it was not one.
-        if (dev && b == IN_ERASE && clock_ms() - dev->confirm_ms[b] < CONFIRM_MIN_MS) {
+        if (dev && b == IN_ERASE && msg_now() - dev->confirm_ms[b] < CONFIRM_MIN_MS) {
             dev->ghosts++;
             dev->held &= ~bit, in->held &= ~bit, in->down &= ~bit;
             dev->late_up &= ~bit;
@@ -288,7 +311,7 @@ int input_late_releases(struct input_dev *dev, struct input *in) {
 static int control_value(struct input_dev *dev, int c, int value) {
     if (!dev) return value;
     int need = c == 3 ? 3 : 1;
-    long long now = clock_ms();
+    long long now = msg_now();
     if (!dev->ctl_known[c] || abs(value - dev->ctl_last[c]) <= CTL_JUMP) {
         dev->ctl_known[c] = 1, dev->ctl_last[c] = value, dev->ctl_held[c] = -1, dev->ctl_confirms[c] = 0;
         return value;
@@ -329,7 +352,7 @@ unsigned panel_flicker(void) {
     return flicker_count;
 }
 static int settle(struct input_dev *dev, int c, int value) {
-    long long now = clock_ms();
+    long long now = msg_now();
     if (!dev->ctl_out_known[c]) { // the first reading: where it is, not a move
         dev->ctl_out_known[c] = 1, dev->ctl_out[c] = value, dev->ctl_dir[c] = 0;
         return c == 3 ? value : -1; // but the main volume is set from it: it may be all the way down
@@ -347,17 +370,17 @@ static int settle(struct input_dev *dev, int c, int value) {
 }
 
 static void control_message(struct input_dev *dev, struct input *in, int cc, int value) {
-    if (dev && (cc == 100)) dev->ctl_ms = clock_ms(); // the wheel being worked (knobs: once a move is taken, below)
+    if (dev && (cc == 100)) dev->ctl_ms = msg_now(); // the wheel being worked (knobs: once a move is taken, below)
     if (cc == 100) {
         int step = value < 64 ? value : value - 128; // two's complement steps (a fast turn sends 2, 3, -2, -3)
-        if (dev) dev->wheel_ms = clock_ms();
+        if (dev) dev->wheel_ms = msg_now();
         in->encoder += step;
         return;
     }
     int c = cc >= 16 && cc <= 18 ? cc - 16 : cc == 19 ? 3 : cc == 20 ? 4 : -1;
     if (c < 0 || (value = control_value(dev, c, value)) < 0) return;
     if (dev && (value = settle(dev, c, value)) < 0) return;
-    if (dev) dev->ctl_ms = clock_ms(); // a control being worked: pads close to it shake
+    if (dev) dev->ctl_ms = msg_now(); // a control being worked: pads close to it shake
     if (dev && c != 3) dev->knob_ms = dev->ctl_ms;
     if (c < 3) in->knob_moved[c] = 1, in->knob[c] = value;
     else if (c == 3) in->main_moved = 1, in->main = value;
@@ -699,16 +722,178 @@ unsigned panel_rejected(void) {
     return running_dev ? running_dev->rejected : 0;
 }
 
+unsigned panel_light(void) {
+    return running_dev ? running_dev->light : 0;
+}
+
+// ---- The panel's reader ----
+//
+// A thread of its own reads the panel the moment a message comes and notes the time. The
+// screen took the messages only between frames before: a hit that came while a frame was
+// being made waited for it, and was played and recorded that much late. Now the time it came
+// goes with it (msg_us), and a recording puts the hit where it was played (pad_late_us).
+
+#define QUEUE_N 2048
+static struct {
+    struct {
+        unsigned char m[3];
+        long long us;
+    } q[QUEUE_N];
+    unsigned head, tail; // under queue_lock
+    unsigned lost;       // messages that found the queue full
+    int wake[2];         // a byte in the pipe: messages waiting
+    int stop, running;
+    pthread_t thread;
+} rq = {.wake = {-1, -1}};
+
+static void *reader_thread(void *arg) {
+    (void)arg;
+    struct reader rd = {0};
+    for (;;) {
+        pthread_mutex_lock(&queue_lock);
+        int stop = rq.stop;
+        pthread_mutex_unlock(&queue_lock);
+        if (stop) break;
+        struct pollfd p = {.fd = port.fd, .events = POLLIN};
+        if (poll(&p, 1, 100) <= 0 || !(p.revents & POLLIN)) continue;
+        unsigned char buf[256], msg[3];
+        ssize_t n;
+        int any = 0;
+        while ((n = read(port.fd, buf, sizeof buf)) > 0) {
+            long long us = clock_us();
+            pthread_mutex_lock(&queue_lock);
+            for (ssize_t i = 0; i < n; i++) {
+                raw_keep(buf[i]);
+                if (!reader_byte(&rd, buf[i], msg)) continue;
+                if (rq.head - rq.tail >= QUEUE_N) {
+                    rq.lost++;
+                    continue;
+                }
+                unsigned at = rq.head++ % QUEUE_N;
+                memcpy(rq.q[at].m, msg, 3), rq.q[at].us = us;
+                any = 1;
+            }
+            pthread_mutex_unlock(&queue_lock);
+        }
+        if (any) {
+            ssize_t w = write(rq.wake[1], "x", 1);
+            (void)w; // full: a byte is waiting already
+        }
+    }
+    return 0;
+}
+
+static int reader_start(void) {
+    if (pipe(rq.wake) != 0) return -1;
+    for (int i = 0; i < 2; i++) fcntl(rq.wake[i], F_SETFL, fcntl(rq.wake[i], F_GETFL) | O_NONBLOCK);
+    rq.head = rq.tail = 0, rq.stop = 0;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    // Real time, below the audio: so the time noted is the time the message came.
+    pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+    pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+    struct sched_param sp = {.sched_priority = 40};
+    pthread_attr_setschedparam(&attr, &sp);
+    rq.running = pthread_create(&rq.thread, &attr, reader_thread, 0) == 0;
+    pthread_attr_destroy(&attr);
+    if (!rq.running) rq.running = pthread_create(&rq.thread, 0, reader_thread, 0) == 0; // not allowed real time
+    return rq.running ? 0 : -1;
+}
+
+static void reader_stop(void) {
+    if (rq.running) {
+        pthread_mutex_lock(&queue_lock);
+        rq.stop = 1;
+        pthread_mutex_unlock(&queue_lock);
+        pthread_join(rq.thread, 0);
+        rq.running = 0;
+    }
+    for (int i = 0; i < 2; i++)
+        if (rq.wake[i] >= 0) close(rq.wake[i]), rq.wake[i] = -1;
+}
+
+// A pad message that would overwrite one already in this frame: a second hit of the pad, or a
+// second release. It waits for the next frame, so two quick hits on one pad are both played.
+static int pad_clash(const struct input *in, const unsigned char m[3]) {
+    if ((m[0] & 0x0F) != 9) return 0;
+    int kind = m[0] & 0xF0, p = 0;
+    while (p < 16 && INPUT_PAD_NOTE[p] != (m[1] & 0x7F)) p++;
+    if (p == 16) return 0;
+    if (kind == 0x90 && m[2]) return in->pad_hit[p] >= 0;
+    if (kind == 0x80 || kind == 0x90) return in->pad_release[p];
+    return 0;
+}
+
+// The messages waiting, into this frame. 1 if any was taken.
+static int reader_take(struct input_dev *dev, struct input *in) {
+    int got = 0;
+    for (;;) {
+        pthread_mutex_lock(&queue_lock);
+        if (rq.tail == rq.head || (got && pad_clash(in, rq.q[rq.tail % QUEUE_N].m))) {
+            pthread_mutex_unlock(&queue_lock);
+            break;
+        }
+        unsigned char m[3];
+        unsigned at = rq.tail++ % QUEUE_N;
+        memcpy(m, rq.q[at].m, 3), msg_us = rq.q[at].us;
+        pthread_mutex_unlock(&queue_lock);
+        input_push(dev, in, m);
+        got = 1;
+    }
+    msg_us = 0;
+    return got;
+}
+
+static int reader_waiting(void) {
+    pthread_mutex_lock(&queue_lock);
+    int n = rq.tail != rq.head;
+    pthread_mutex_unlock(&queue_lock);
+    return n;
+}
+
+// How long the pad hits waited for their frame, for the log.
+static struct {
+    unsigned hits, over10, max_us;
+} late;
+
+void panel_pad_timing(unsigned *hits, unsigned *over10, unsigned *max_ms) {
+    pthread_mutex_lock(&queue_lock);
+    *hits = late.hits, *over10 = late.over10, *max_ms = late.max_us / 1000;
+    late.hits = late.over10 = late.max_us = 0;
+    pthread_mutex_unlock(&queue_lock);
+}
+
+static void note_lateness(struct input *in) {
+    long long now = clock_us();
+    pthread_mutex_lock(&queue_lock);
+    for (int p = 0; p < 16; p++) {
+        if (in->pad_hit[p] < 0 || !in->pad_us[p]) continue;
+        long long d = now - in->pad_us[p];
+        d = d < 0 ? 0 : d > 1000000 ? 1000000 : d;
+        in->pad_late_us[p] = (int)d;
+        late.hits++;
+        if (d > 10000) late.over10++;
+        if ((unsigned)d > late.max_us) late.max_us = (unsigned)d;
+    }
+    pthread_mutex_unlock(&queue_lock);
+}
+
 int panel_run(ui_frame frame, void *state) {
     if (!frame || display_open() != 0) return 1;
     if (port_open() != 0) {
         display_close();
         return 1;
     }
+    if (reader_start() != 0) {
+        reader_stop();
+        close(port.fd);
+        port.fd = -1;
+        display_close();
+        return 1;
+    }
     port.track = -1, port.powered = -1;
     static uint32_t px[UI_W * UI_H];
     struct input_dev dev = {0};
-    struct reader rd = {0};
     struct input in;
     running_dev = &dev;
     lights_off();
@@ -722,6 +907,7 @@ int panel_run(ui_frame frame, void *state) {
     for (;;) {
         // A frame now: the first, or after input, or when the last one asked to be woken.
         struct ui u = {.px = px, .track_led = -1};
+        note_lateness(&in);
         stop = frame(&u, &in, state) || u.quit;
         display_frame(px);
         lights(&u);
@@ -729,6 +915,7 @@ int panel_run(ui_frame frame, void *state) {
         if (stop) break;
         input_begin(&in, &dev);
         int got = input_late_releases(&dev, &in); // a quick tap's release: a frame of its own, now
+        if (!got && reader_waiting()) got = reader_take(&dev, &in); // left for this frame by a clash
         while (!got) {
             int wait = 1000;
             if (wake > 0) {
@@ -738,7 +925,7 @@ int panel_run(ui_frame frame, void *state) {
             // The MIDI inputs too: what they have is read by the frame, so one with
             // something runs a frame, but not sooner than PANEL_EXTRA_MS after the last (a port the
             // frame does not read, as on the title page, must not spin).
-            struct pollfd pfd[9] = {{.fd = port.fd, .events = POLLIN}};
+            struct pollfd pfd[9] = {{.fd = rq.wake[0], .events = POLLIN}};
             int npfd = 1;
             if (extra_fds) {
                 long long since = clock_ms() - drawn;
@@ -757,19 +944,17 @@ int panel_run(ui_frame frame, void *state) {
             for (int i = 1; r > 0 && i < npfd; i++)
                 if (pfd[i].revents) got = 1; // a frame now, to read it
             if (r > 0 && pfd[0].revents) { // everything waiting, into this frame
-                unsigned char buf[256], msg[3];
-                ssize_t n;
-                while ((n = read(port.fd, buf, sizeof buf)) > 0)
-                    for (ssize_t i = 0; i < n; i++) {
-                        raw_keep(buf[i]);
-                        if (reader_byte(&rd, buf[i], msg)) input_push(&dev, &in, msg), got = 1;
-                    }
+                char drain[64];
+                while (read(rq.wake[0], drain, sizeof drain) > 0) {
+                }
+                if (reader_take(&dev, &in)) got = 1;
             }
             if (wake > 0 && clock_ms() >= drawn + wake) got = 1; // asked for: a frame with no input
         }
         if (stop) break;
     }
     lights_off();
+    reader_stop();
     running_dev = 0;
     close(port.fd);
     port.fd = -1;

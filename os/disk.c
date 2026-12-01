@@ -915,7 +915,7 @@ int disk_mpc_program_load(struct os *s, int to, const char *path, int *layers) {
             if (tl >= 0 && tl < tf) p->loop = (int32_t)(tl * k), p->loop_on = 1;
         }
         int16_t cents = (int16_t)(o[0x14] | o[0x15] << 8);
-        p->volume = clampi(o[0x11] * o[0x8f] / 100, 0, 100);
+        p->volume = mpc2500_volume_for_level(o[0x11], o[0x8f]); // as loud as on the MPC2500 (see mpcsave.c)
         p->pan = clampi(o[0x90] - 50, -50, 50);
         p->semi = clampi(cents / 100, -36, 36), p->fine = clampi(cents % 100, -100, 100);
         p->gate = o[0x16] == 1;
@@ -1131,7 +1131,7 @@ static int render(struct os *s, int song, int which, int track, int mono, const 
     pthread_mutex_init(&q->lock, 0);
     q->mode = SEQ_STOPPED, q->npending = 0, q->nrecq = 0, q->repeat = 0, q->rec_arm = REC_ARM_OFF, q->count_in = 0;
     q->metronome = METRO_OFF, q->sync_send = 0, q->midi_send = 0, q->midi_off = 1, q->next = -1, q->song_on = 0;
-    q->stop_flush = 0, q->missed = 0, q->abs = 0, q->pos = 0, q->erase_note = -1;
+    q->stop_flush = 0, q->missed = 0, q->abs = 0, q->pos = 0, q->erase_n = 0;
     for (int i = 0; i < 16; i++) q->rep[i].on = 0;
     for (int n2 = 0; n2 < SEQ_COUNT; n2++) q->sequence[n2].loop_bar = 0; // once through, not round and round
     for (int n2 = 0; n2 < SEQ_COUNT; n2++) // only the track asked for, or all as mixed

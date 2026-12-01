@@ -17,6 +17,7 @@ void alsa_out_usb_restore(int input_src); // and opened again as set
 // does not click as it closes. 0, or -1 when there is no such control.
 int alsa_out_codec_volume(int level);
 unsigned alsa_out_xruns(void);
+unsigned alsa_out_usb_gaps(unsigned *out_gaps); // gaps in the USB audio in (returned) and out, so far
 int alsa_out_speaker_on(void); // 1 on, 0 off, -1 not known
 
 // Turns the built-in speaker on, or off while headphones or the line out are plugged in.

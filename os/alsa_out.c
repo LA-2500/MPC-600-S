@@ -257,6 +257,29 @@ static struct {
 } usb = {.fd = -1, .ratio = 1.0};
 
 
+// The USB streams' threads: real time, below the audio thread, so a busy screen cannot hold
+// them up long enough for the computer's side to run dry (a gap, and the ring started again).
+static int start_usb_thread(pthread_t *t, void *(*fn)(void *)) {
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+    pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+    struct sched_param param = {.sched_priority = RT_PRIORITY - 10};
+    pthread_attr_setschedparam(&attr, &param);
+    int rc = pthread_create(t, &attr, fn, 0);
+    pthread_attr_destroy(&attr);
+    if (rc != 0) rc = pthread_create(t, 0, fn, 0);
+    return rc;
+}
+
+// Gaps in the USB audio, for the log: the ring started again (starved or overrun), or the
+// gadget's own buffer ran over or dry (the computer and the MPC out of step for a moment).
+static atomic_uint usb_in_gaps, usb_out_gaps;
+unsigned alsa_out_usb_gaps(unsigned *out_gaps) {
+    *out_gaps = atomic_load(&usb_out_gaps);
+    return atomic_load(&usb_in_gaps);
+}
+
 // A stream on the USB audio gadget: each of its cards (UAC2Gadget, and UAC2Gadget_1 when the
 // individual outs are on), the first that takes `channels` in one of the formats. *bytes: the
 // sample size taken. The stock stereo function and the outs' 8-channel one are told apart this way.
@@ -298,8 +321,9 @@ static void *usb_thread(void *arg) {
         if (poll(&p, 1, 100) <= 0) continue; // nothing from the computer: try again, so it can stop
         struct snd_xferi x = {.buf = raw, .frames = 256};
         if (ioctl(usb.fd, SNDRV_PCM_IOCTL_READI_FRAMES, &x) != 0) {
-            if (errno == EPIPE) ioctl(usb.fd, SNDRV_PCM_IOCTL_PREPARE);
+            if (errno == EPIPE) ioctl(usb.fd, SNDRV_PCM_IOCTL_PREPARE), atomic_fetch_add(&usb_in_gaps, 1u);
             else if (errno != EAGAIN && errno != EINTR) nap_ms(10);
+            else nap_ms(1); // real time: never spin on a stream with nothing to give
             continue;
         }
         unsigned w = atomic_load_explicit(&usb.written, memory_order_relaxed);
@@ -330,7 +354,7 @@ static int usb_open(void) {
     atomic_store(&usb.written, 0u);
     usb.read = 0, usb.ratio = 1.0;
     atomic_store(&usb.run, 1);
-    if (pthread_create(&usb.thread, 0, usb_thread, 0) != 0) {
+    if (start_usb_thread(&usb.thread, usb_thread) != 0) {
         close(fd);
         usb.fd = -1;
         return -1;
@@ -356,6 +380,7 @@ static void usb_take(float *in, int frames) {
     double fill = (double)w - usb.read;
     if (fill < frames + RD_TAPS || fill > USB_RING - frames * 2) { // starved or overrun: start again at the fill
         memset(in, 0, (size_t)frames * 2 * sizeof *in);
+        if (atomic_load_explicit(&usb.live, memory_order_relaxed) && w > 0) atomic_fetch_add(&usb_in_gaps, 1u);
         if (fill > USB_RING - frames * 2 || (double)w > USB_FILL) usb.read = (double)w - USB_FILL;
         if (usb.read < 0) usb.read = 0;
         usb.ratio = 1.0;
@@ -479,8 +504,9 @@ static void *usbo_thread(void *arg) {
         }
         struct snd_xferi x = {.buf = raw, .frames = 256};
         if (ioctl(usbo.fd, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &x) != 0) {
-            if (errno == EPIPE) ioctl(usbo.fd, SNDRV_PCM_IOCTL_PREPARE); // the computer fell behind: go on
+            if (errno == EPIPE) ioctl(usbo.fd, SNDRV_PCM_IOCTL_PREPARE), atomic_fetch_add(&usb_out_gaps, 1u); // the computer fell behind: go on
             else if (errno != EAGAIN && errno != EINTR) usbo_close_fd();  // the gadget went: open it again later
+            else nap_ms(1); // real time: never spin
         }
     }
     usbo_close_fd();
@@ -491,7 +517,7 @@ void alsa_out_set_usb_out(int on) {
     atomic_store(&usbo.on, on != 0);
     if (!usbo.started) { // the thread starts the first time, and then follows the switch
         atomic_store(&usbo.run, 1);
-        if (pthread_create(&usbo.thread, 0, usbo_thread, 0) == 0) usbo.started = 1;
+        if (start_usb_thread(&usbo.thread, usbo_thread) == 0) usbo.started = 1;
     }
 }
 
@@ -616,8 +642,9 @@ static void *usbx_thread(void *arg) {
         struct snd_xferi x = {.buf = raw, .frames = OUTS_PERIOD};
         if (ioctl(usbx.fd, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &x) != 0) {
             if (errno != EAGAIN) atomic_fetch_add(&usbx.errors, 1);
-            if (errno == EPIPE) ioctl(usbx.fd, SNDRV_PCM_IOCTL_PREPARE);
+            if (errno == EPIPE) ioctl(usbx.fd, SNDRV_PCM_IOCTL_PREPARE), atomic_fetch_add(&usb_out_gaps, 1u);
             else if (errno != EAGAIN && errno != EINTR) usbx_close_fd();
+            else nap_ms(1); // real time: never spin
         } else {
             atomic_fetch_add(&usbx.taken, (long)x.result);
         }
@@ -647,7 +674,7 @@ void alsa_out_set_usb_outs(int on) {
     atomic_store(&outs_active, on != 0);
     if (!usbx.started) {
         atomic_store(&usbx.run, 1);
-        if (pthread_create(&usbx.thread, 0, usbx_thread, 0) == 0) usbx.started = 1;
+        if (start_usb_thread(&usbx.thread, usbx_thread) == 0) usbx.started = 1;
     }
 }
 

@@ -499,7 +499,7 @@ static const struct {
     {OS_PREFS, -1, "Additional Settings",
      "Button lights: red, white, pink or off. Pad lights: blue, red, white or off; lit pads dim "
      "while pressed, more with pressure.\n"
-     "Pad Thresh: the lightest pad hit that counts (1-60, 12 to start). Raise it if pads "
+     "Pad Thresh: the lightest pad hit that counts (1-60, 30 to start). Raise it if pads "
      "trigger by themselves.\n"
      "Screen: the colours of other machines.\f"
      "Sequencer Res: the machine the timing and swing are taken from. MPC 3000, MPC60 and "
