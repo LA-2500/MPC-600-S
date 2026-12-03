@@ -70,7 +70,7 @@
   <div class="line">MIDI PRODUCTION CENTER</div>
   <div class="rule"></div>
   <div class="model">MPC 600 S</div>
-  <div class="ver">LA Version 2.0M &middot; for the Akai MPC Sample</div>
+  <div class="ver">LA Version 2.0N &middot; for the Akai MPC Sample</div>
   <div class="book">Operator&rsquo;s Manual</div>
   <div class="by">Copyright 1987&ndash;2027</div>
 </section>
@@ -106,7 +106,7 @@
 <p>It runs from the SD card. Nothing is flashed to the MPC Sample, and the original Akai software is left untouched: remove the card and the MPC Sample starts as it came.</p>
 
 <h2>Installing and Starting</h2>
-<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.0M.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
+<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.0N.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
 <ol>
   <li>Unzip it. Copy the <span class="lcd">autorun</span> folder inside to the top level of an SD card (FAT32 or exFAT), its name and files unchanged.</li>
   <li>With the MPC Sample off, put the card in and turn it on. The MPC Sample starts as usual; a few seconds later the MPC 600 S takes over the screen. The title screen shows the version, then the main sequence page.</li>
@@ -216,6 +216,7 @@
 <p>The knobs are labelled at the bottom: <span class="key">K1</span> the track, <span class="key">K2</span> the tempo (whole BPM), <span class="key">K3</span> the track&rsquo;s program. The slider steps through the tracks. <span class="key">B1</span> turns the track on or off; <span class="key">B2</span> and <span class="key">B3</span> step to the track before and after. <span class="key">SHIFT + B3</span> opens Copy Sequence (Chapter 6). Hold <span class="key">SHIFT</span> and the key labels change to show these: B2 reads <span class="lcd">&lt;Rename&gt;</span>, B3 <span class="lcd">&lt;Copy&gt;</span>.</p>
 <h3>Renaming</h3>
 <p>Put the cursor on <strong>Seq</strong>, <strong>Trk</strong> or <strong>Pgm</strong> and press <span class="key">SHIFT + B2</span> to rename the sequence, the track or the track&rsquo;s program. The wheel sets the highlighted letter, <span class="key">&minus;</span> and <span class="key">+</span> move along the name (up to 16 letters), <span class="key">ERASE</span> takes out a letter and <span class="key">SHIFT + ERASE</span> the whole name, <span class="key">B3 &lt;OK&gt;</span> keeps it and <span class="key">B1 &lt;Cancel&gt;</span> leaves the old name. A MIDI track&rsquo;s Pgm is a program number, so it has no name to change.</p>
+<p>While a <strong>track</strong> is being renamed, the pads type words, for quick names: pad 1 Kick, 2 Snare, 3 HiHat, 4 Bass, 5 Piano, 6 Lead, 7 EP, 8 Strings, 9 Perc, 10 Synth, 11 FX, 12 Vocal, 13 Scratch, 14 808, 15 Sample, 16 Drums. The word goes in at the highlighted letter and replaces the rest of the name; the cursor then waits one space after it, so a second pad adds a second word (pad 8 then pad 14 gives &ldquo;Strings 808&rdquo;). To start over, move back to the first letter with <span class="key">&minus;</span> and press a pad. The pads play no sound while the rename box is open, and the box shows <span class="lcd">Pads type words</span> as a reminder. Renaming a sequence or a program does not use the pads.</p>
 {{shot:seq_main_knobs|The main page}}
 
 <h2>Recording</h2>
@@ -1401,7 +1402,7 @@
 <p><strong>Layout: 2000XL</strong> (Additional Settings) gives every page the look of the MPC2000XL&rsquo;s screen, at the MPC 600 S&rsquo;s size: the XL&rsquo;s letters, the key labels drawn as tabs, and dotted lines. With <strong>Screen: MPC2000</strong> it takes the XL&rsquo;s colour too. What the pages do stays the same; a few are laid out as on the XL. <strong>DEFAULT</strong> is the MPC 600 S&rsquo;s own look.</p>
 {{shot:prefs_layout|Additional Settings: Layout}}
 <ul>
-  <li><strong>Start-up</strong>: <span class="lcd">MPC 600 S Version 2.0M</span> in the middle of the screen, nothing else.</li>
+  <li><strong>Start-up</strong>: <span class="lcd">MPC 600 S Version 2.0N</span> in the middle of the screen, nothing else.</li>
   <li><strong>The main page</strong>: the sequence and <span class="lcd">Now:</span> on top; under them tempo, time signature, Timing, Count, Loop and Bars; the track under the dotted line. <span class="key">B1</span>&ndash;<span class="key">B3</span> read TrMUTE, Tr &minus; and Tr + (the same keys as on DEFAULT), and the knobs are listed along the bottom: <span class="lcd">K1:Track K2:BPM K3:Pgm</span>. Pick another sequence while one plays and <span class="lcd">Next:</span> shows beside the counter, with its number and name, until it starts.</li>
   <li><strong>Track Mute</strong>: the XL&rsquo;s grid of track names, 16 at a time. A playing track sits on a bar; a muted one is plain; a track with nothing on it reads <span class="lcd">(Unused)</span>.</li>
   <li><strong>Save and Load</strong>: the XL&rsquo;s pictures. SAVE: the MPC, an arrow marked SAVE, and the card (marked SD). LOAD: the card, an arrow marked LOAD, and the MPC.</li>

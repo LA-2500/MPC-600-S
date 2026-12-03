@@ -885,6 +885,21 @@ void seq_go_main(struct os *s) {
 
 static const char NAME_CHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
+// Renaming a track: pads 1-16 type these words.
+static const char *const TRACK_WORDS[16] = {"Kick", "Snare", "HiHat", "Bass", "Piano", "Lead", "EP", "Strings",
+                                            "Perc", "Synth", "FX", "Vocal", "Scratch", "808", "Sample", "Drums"};
+
+// The word goes in at the cursor and clears the rest of the name; the cursor lands one space past it,
+// ready for another word.
+void seq_rename_word(char *buf, int *pos, const char *word) {
+    int p = *pos < 0 ? 0 : *pos > 15 ? 15 : *pos;
+    for (int j = p; j < 16; j++) buf[j] = ' ';
+    int n = 0;
+    for (; word[n] && p + n < 16; n++) buf[p + n] = word[n];
+    buf[16] = 0;
+    *pos = p + n + 1 > 15 ? 15 : p + n + 1;
+}
+
 // Shift + B2: the name of what the cursor is on, ready to change. 0 when there is nothing to name.
 static int rename_start(struct os *s, struct ui *u) {
     struct seq *sq = &s->seq;
@@ -969,6 +984,9 @@ static void rename_frame(struct os *s, struct ui *u, const struct input *in) {
         snprintf(b, sizeof b, "%s", s->rename_buf);
         snprintf(s->rename_buf, sizeof s->rename_buf, "%-16.16s", b);
     }
+    if (s->rename_what == RENAME_TRACK) // a pad types its word from the cursor on (the rest of the name goes)
+        for (int i = 0; i < 16; i++)
+            if (in->pad_hit[i] >= 0) seq_rename_word(s->rename_buf, &s->rename_pos, TRACK_WORDS[i]);
     s->rename_pos = clampi(s->rename_pos + input_down(in, IN_PLUS) - input_down(in, IN_MINUS), 0, 15);
     if (in->encoder) {
         const char *at = strchr(NAME_CHARS, s->rename_buf[s->rename_pos]);
@@ -990,6 +1008,7 @@ static void rename_frame(struct os *s, struct ui *u, const struct input *in) {
     lcd_text(u, 6, 7, s->rename_buf);
     char one[2] = {s->rename_buf[s->rename_pos], 0};
     lcd_inverse(u, 6 + s->rename_pos, 7, one);
+    if (s->rename_what == RENAME_TRACK) lcd_text(u, 0, 8, "Pads type words");
     lcd_text(u, 0, 9, "Wheel letter -/+ move ERASE");
     lcd_rule(u, 10, 0);
     lcd_fill(u, LCD_X, KEY_ROW * CELL_H, UI_W - 2 * LCD_X, CELL_H, LCD_BG);

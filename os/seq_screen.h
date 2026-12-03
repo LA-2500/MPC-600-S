@@ -35,6 +35,7 @@ void seq_tracks_heard(struct os *s); // the engine told each track's mute/solo (
 void seq_mixer_pad(struct os *s, int pad); // a pad hit picks the channel: pad bank * 16 + pad
 void seq_rename_song(struct os *s); // SHIFT + B2 on the Song page: the song's name
 void seq_rename_sound(struct os *s); // ERASE on the Sample page's Sample: the selected pad's sound, renamed
+void seq_rename_word(char *buf, int *pos, const char *word); // renaming a track: a pad's word at the cursor
 void seq_rename_overlay(struct os *s, struct ui *u, const struct input *in); // the rename box, over the page
 void seq_transport(struct os *s, struct ui *u, const struct input *in);
 int seq_shift_pad(struct os *s, struct ui *u, int pad); // 1 when the pad is a sequencer shortcut

@@ -1441,7 +1441,8 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
 }
 
 static void handle_pads(struct os *s, struct ui *u, const struct input *in) {
-    int playable = s->screen != OS_TITLE && s->screen != OS_SHUTDOWN; // every working screen
+    int playable = s->screen != OS_TITLE && s->screen != OS_SHUTDOWN // every working screen
+                   && s->rename_what != RENAME_TRACK;                // naming a track: the pads type words
     for (int i = 0; i < 16; i++) { // how hard each pad is held, for the pad lights
         if (in->pad_hit[i] >= 0) s->pad_level[i] = in->pad_hit[i] > 0 ? in->pad_hit[i] : 1;
         if (in->pad_pressure[i] > 0 && s->pad_level[i]) s->pad_level[i] = in->pad_pressure[i];

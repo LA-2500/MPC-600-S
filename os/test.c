@@ -8959,6 +8959,32 @@ static void test_rename(const char *shot_dir) {
     snprintf(os.rename_buf, sizeof os.rename_buf, "%-16s", "KICKS");
     tap(IN_B3);
     CHECK(strcmp(sq->sequence[sq->current].track[sq->track].name, "KICKS") == 0);
+    // Renaming a track: the pads type words at the cursor (and play nothing).
+    frame(&sb2);
+    CHECK(os.rename_what == RENAME_TRACK && os.rename_pos == 0);
+    int before = voices();
+    in = blank();
+    in.pad_hit[7] = 100; // pad 8: Strings, the rest of the name goes
+    frame(&in);
+    CHECK(strncmp(os.rename_buf, "Strings         ", 16) == 0 && os.rename_pos == 8 && voices() == before);
+    in = blank();
+    in.pad_hit[13] = 100; // pad 14: 808, after a space
+    frame(&in);
+    CHECK(strncmp(os.rename_buf, "Strings 808     ", 16) == 0 && os.rename_pos == 12);
+    in = blank();
+    in.pad_hit[6] = 100; // pad 7: EP; only what fits
+    frame(&in);
+    CHECK(strncmp(os.rename_buf, "Strings 808 EP  ", 16) == 0 && os.rename_pos == 15);
+    os.rename_pos = 0;
+    in = blank();
+    in.pad_hit[0] = 100; // pad 1 at the start: Kick, the old name gone
+    frame(&in);
+    tap(IN_B3);
+    CHECK(strcmp(sq->sequence[sq->current].track[sq->track].name, "Kick") == 0);
+    char w[17] = "AAAAAAAAAAAAAAAA";
+    int at = 10;
+    seq_rename_word(w, &at, "Scratch"); // 7 letters from 10: cut at 16
+    CHECK(strcmp(w, "AAAAAAAAAAScratc") == 0 && at == 15);
     os.cursor_play = 11;
     frame(&sb2);
     snprintf(os.rename_buf, sizeof os.rename_buf, "%-16s", "BOOM");
