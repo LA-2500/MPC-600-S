@@ -18,8 +18,8 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.0N"
-#define OS_VERSION "LA Version " OS_NUMBER " (12/03/26)" // 26 columns: a four-digit year will not fit
+#define OS_NUMBER "2.1"
+#define OS_VERSION "LA Version " OS_NUMBER " (12/04/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
 #define OS_POWER_FORCE_MS 15000 // if an orderly shutdown has not finished by then, cut the power
@@ -28,6 +28,7 @@ enum { OS_SAMPLE, OS_BROWSER, OS_PROJECT, OS_TITLE, OS_SHUTDOWN, OS_MAIN, OS_TC,
 enum { DISK_SAVE, DISK_LOAD, DISK_EXPORT, DISK_USB, DISK_MODES }; // DISK_USB: USB DATA MODE
 enum { DISK_PROJECT, DISK_PROGRAM, DISK_SAMPLE, DISK_SETTINGS, DISK_AUTOLOAD, DISK_FX, DISK_ARP, DISK_TRACKFX, DISK_WAVE,
        DISK_SND,                                       // an Akai .SND: the sound on the selected pad
+       DISK_XPM,                                       // a modern MPC's drum program (.xpm), and its WAVs
        DISK_SEQFILE, DISK_MIDI,                        // a sequence on its own; LOAD only: a MIDI file,
        DISK_XLSEQ, DISK_XLPGM, DISK_XLPRJ,             // an MPC 2000XL .ALL or .MID, .PGM or .APS; a folder of both
        DISK_MPC, DISK_MPCPGM, DISK_MPCPRJ,             // the MPC 2500's, together and last
@@ -477,6 +478,7 @@ struct os {
     int disk_mode, disk_type, disk_which, disk_cursor, disk_return, disk_pos, disk_file, disk_nfiles;
     int disk_used;                // opened since power-on: it opens again on the mode and type last used
     int disk_clear;               // LOAD: Clear all first (asked each time; stays set until changed back)
+    int disk_xpm_layers;          // LOAD MPC XPM PROGRAM's Layers: XPM_LOUDEST, a layer's number 1-8, XPM_MIX
     int disk_page;                // LOAD: 0 the settings (Mode, Type, Into, Clear all), 1 the files (as Load Files)
     int disk_snd3000;             // SAVE .SND: as the MPC 3000 writes one (else the 2000XL's)
     int disk_tracks, disk_mix;    // EXPORT: tracks 0 none, 1 mono, 2 stereo; the mix with Master FX
@@ -652,6 +654,16 @@ int disk_seq_save(struct os *s, int which, const char *path); // one sequence, a
 // Returns the pads loaded, or -1; *layers: pads whose extra layers were left out.
 int disk_mpc_program_load(struct os *s, int program, const char *path, int *layers);
 int disk_find_sound(const char *dir, const char *name, char *out, size_t n); // NAME.WAV, else NAME.SND, any case
+// A modern MPC's drum program (.xpm: MPC Software 2.x / 3.x, MPC Beats, Force) and its WAVs into `program`
+// (xpm.c). which: the layer each pad takes, XPM_LOUDEST, a layer's number (1-8), or XPM_MIX (those
+// the hardest hit plays, summed). Returns the pads loaded; -1 not an XPM, -2 not a drum program.
+// *layers: pads with more layers than the one taken; *mixed: pads whose layers were summed.
+// s->mpc_missing: the layers whose WAVs were not found.
+enum { XPM_LOUDEST = 0, XPM_MIX = 9 };
+int disk_xpm_program_load(struct os *s, int program, const char *path, int which, int *layers, int *mixed);
+// `program` as one, into folder `dir` (made if not there): NAME.xpm and a 24-bit WAV for each sound.
+// 0, or -1; *sounds: the WAVs written.
+int disk_xpm_program_save(struct os *s, int program, const char *dir, const char *name, int *sounds);
 // MPC 2000XL files (xl.c). Loads: the pads loaded (-1 not one); saves: 0, or -1.
 extern const unsigned char XL_PAD_NOTES[64]; // its pads A01..D16: the notes it gives them
 int disk_xl_program_load(struct os *s, int to, const char *path);

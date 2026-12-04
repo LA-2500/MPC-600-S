@@ -37,21 +37,21 @@
 static const char CHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 static const char *const MODES[DISK_MODES] = {"SAVE", "LOAD", "EXPORT", "USB DATA"};
 static const char *const TYPES[DISK_TYPES] = {"PROJECT", "PROGRAM", "SAMPLE", "SETTINGS", "AUTOLOAD", "FX CHAIN", "ARP PATTERN",
-                                              "TRACK FX", "S600 OSC", ".SND", "SEQUENCE", "MIDI FILE", "MPC2000XL SEQUENCE", "MPC2000XL PROGRAM", "MPC2000XL PROJECT", "MPC 2500 SEQUENCE", "MPC 2500 PROGRAM", "MPC 2500 PROJECT", "SEQUENCE", "SONG",
+                                              "TRACK FX", "S600 OSC", ".SND", "MPC XPM PROGRAM", "SEQUENCE", "MIDI FILE", "MPC2000XL SEQUENCE", "MPC2000XL PROGRAM", "MPC2000XL PROJECT", "MPC 2500 SEQUENCE", "MPC 2500 PROGRAM", "MPC 2500 PROJECT", "SEQUENCE", "SONG",
                                               "MIXDOWN SEQ", "MIXDOWN SONG"};
 static const char *const DIRS[DISK_TYPES] = {"projects", "programs", "samples", "settings", "autoload", "fx", "arp", "trackfx",
-                                             "s600", "samples", "sequences", "sequences", "sequences", "programs", "projects", "sequences", "programs", "projects", "exports", "exports", "exports", "exports"};
-static const char *const EXT[DISK_TYPES] = {"", "", ".wav", ".txt", "", ".fxc", ".arp", ".tfx", ".wav", ".snd", ".sq6", ".mid", "", "", "",
+                                             "s600", "samples", "programs", "sequences", "sequences", "sequences", "programs", "projects", "sequences", "programs", "projects", "exports", "exports", "exports", "exports"};
+static const char *const EXT[DISK_TYPES] = {"", "", ".wav", ".txt", "", ".fxc", ".arp", ".tfx", ".wav", ".snd", ".xpm", ".sq6", ".mid", "", "", "",
                                             "", ".pgm", ".prj", "", "", ".wav", ".wav"};
 // Inside a saved project or program's folder, the file that makes it one (not a folder of yours).
-static const char *const MARK[DISK_TYPES] = {"project.bin", "program.bin", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""};
+static const char *const MARK[DISK_TYPES] = {"project.bin", "program.bin", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""};
 
 static int is_sound(int type) { // a sound on the selected pad, as a WAV (or an Akai .SND)
     return type == DISK_SAMPLE || type == DISK_WAVE || type == DISK_SND;
 }
 
 static int is_prog(int type) { // into or from a program
-    return type == DISK_PROGRAM || type == DISK_MPCPGM || type == DISK_XLPGM;
+    return type == DISK_PROGRAM || type == DISK_MPCPGM || type == DISK_XLPGM || type == DISK_XPM;
 }
 
 static int is_seqtype(int type) { // a sequence on its own, a MIDI file or an MPC .ALL: into or from a sequence
@@ -135,7 +135,8 @@ static int make_dirs(const char *path) { // like mkdir -p
 }
 
 static int is_mpc(int type) { // another MPC's files: they are wherever they were copied to
-    return type == DISK_MPC || type == DISK_MPCPGM || type == DISK_MPCPRJ || type == DISK_XLSEQ || type == DISK_XLPGM || type == DISK_XLPRJ;
+    return type == DISK_MPC || type == DISK_MPCPGM || type == DISK_MPCPRJ || type == DISK_XLSEQ || type == DISK_XLPGM || type == DISK_XLPRJ ||
+           type == DISK_XPM;
 }
 
 static int xl_project_dir(const char *dir) { // a folder holding a 2000XL .APS or .ALL
@@ -778,7 +779,7 @@ int disk_find_sound(const char *dir, const char *name, char *out, size_t n) {
     return find_wav(dir, name, out, n);
 }
 static int find_wav1(const char *dir, const char *name, const char *ext, char *out, size_t n) {
-    char want[40];
+    char want[300];
     snprintf(want, sizeof want, "%s%s", name, ext);
     char up[700], sub[900];
     snprintf(up, sizeof up, "%s/..", dir);
@@ -1296,7 +1297,7 @@ void disk_autoload(struct os *s) {
 
 // ---- The page ----
 
-enum { DF_MODE, DF_TYPE, DF_SNDFMT, DF_WHICH, DF_CLEAR, DF_TRACKS, DF_MIX, DF_NAME, DF_FILE, DF_FIELDS };
+enum { DF_MODE, DF_TYPE, DF_SNDFMT, DF_WHICH, DF_CLEAR, DF_XPML, DF_TRACKS, DF_MIX, DF_NAME, DF_FILE, DF_FIELDS };
 
 int disk_naming(const struct os *s) {
     return s->screen == OS_DISK && s->disk_cursor == DF_NAME && !s->disk_ask;
@@ -1313,6 +1314,7 @@ static int field_shown(const struct os *s, int f) {
     case DF_WHICH: return is_prog(t) || is_sound(t) || t == DISK_ARP || m == DISK_EXPORT || is_seqtype(t);
     case DF_SNDFMT: return m == DISK_SAVE && t == DISK_SND && !s->disk_renaming && !s->disk_newdir;
     case DF_CLEAR: return m == DISK_LOAD && clear_ok(t) && !s->disk_renaming;
+    case DF_XPML: return m == DISK_LOAD && t == DISK_XPM && !s->disk_renaming;
     case DF_TRACKS: case DF_MIX: return m == DISK_EXPORT && !is_mixdown(t);
     case DF_NAME: return (m == DISK_SAVE && t != DISK_AUTOLOAD) || m == DISK_EXPORT || s->disk_renaming;
     case DF_FILE: return (m != DISK_SAVE || t != DISK_AUTOLOAD) && !s->disk_renaming && !s->disk_newdir && m != DISK_LOAD;
@@ -1503,7 +1505,7 @@ static void default_name(struct os *s) {
     const char *base = s->disk_mode == DISK_EXPORT ? (is_mixdown(s->disk_type) ? "MIX" : is_song(s->disk_type) ? "SONG" : "SEQ")
                                                    : TYPES[s->disk_type];
     if (is_sound(s->disk_type) && s->pads[s->selected].s) base = s->pads[s->selected].name;
-    if (s->disk_type == DISK_PROGRAM) base = s->programs[s->disk_which].name;
+    if (s->disk_type == DISK_PROGRAM || s->disk_type == DISK_XPM) base = s->programs[s->disk_which].name;
     if (s->disk_type == DISK_ARP) base = "PATTERN";
     if (s->disk_type == DISK_SEQFILE) base = s->seq.sequence[s->disk_which].name;
     if (s->disk_type == DISK_MPCPRJ) base = "PROJECT";
@@ -1600,6 +1602,25 @@ static void perform(struct os *s, struct ui *u, int action) {
                 char nm[16];
                 xl_name(name, nm, sizeof nm);
                 snprintf(s->disk_last_saved[t], sizeof s->disk_last_saved[0], "%s", nm);
+                os_toast(s, u, msg);
+                list_files(s);
+                return;
+            }
+            break;
+        }
+        case DISK_XPM: { // a folder: NAME.xpm and its WAVs
+            char dir[700], folder[800];
+            type_dir(s, t, dir, sizeof dir);
+            snprintf(folder, sizeof folder, "%s/%s", dir, name);
+            int n = 0;
+            if (!os_program_sounds(s, s->disk_which)) {
+                os_toast(s, u, "No sounds in that program");
+                return;
+            }
+            rc = disk_xpm_program_save(s, s->disk_which, folder, name, &n);
+            if (rc == 0) {
+                snprintf(msg, sizeof msg, "Saved %.16s, %d WAVs", name, n);
+                snprintf(s->disk_last_saved[t], sizeof s->disk_last_saved[0], "%s", name);
                 os_toast(s, u, msg);
                 list_files(s);
                 return;
@@ -1708,6 +1729,19 @@ static void perform(struct os *s, struct ui *u, int action) {
             if (pads < 0) snprintf(msg, sizeof msg, "Not an MPC program");
             else if (s->mpc_missing) snprintf(msg, sizeof msg, "%d pads; %d WAVs not found", pads, s->mpc_missing);
             else if (layers) snprintf(msg, sizeof msg, "%d pads; %d layered, 1st only", pads, layers);
+            else snprintf(msg, sizeof msg, "Loaded %d pads", pads);
+            os_toast(s, u, msg);
+            list_files(s);
+            return;
+        }
+        case DISK_XPM: {
+            int layers = 0, mixed = 0, pads = disk_xpm_program_load(s, s->disk_which, path, s->disk_xpm_layers, &layers, &mixed);
+            if (pads >= 0) track_takes_program(s, s->disk_which);
+            if (pads == -2) snprintf(msg, sizeof msg, "Not a drum program");
+            else if (pads < 0) snprintf(msg, sizeof msg, "Not an XPM program");
+            else if (s->mpc_missing) snprintf(msg, sizeof msg, "%d pads; %d WAVs not found", pads, s->mpc_missing);
+            else if (mixed) snprintf(msg, sizeof msg, "%d pads; %d mixed", pads, mixed);
+            else if (layers) snprintf(msg, sizeof msg, "%d pads; %d layered, 1 kept", pads, layers);
             else snprintf(msg, sizeof msg, "Loaded %d pads", pads);
             os_toast(s, u, msg);
             list_files(s);
@@ -2126,7 +2160,7 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
         if (m == DISK_EXPORT && !name[0]) os_toast(s, u, "Name it first");
         else if (m == DISK_EXPORT) s->disk_ask = access(path, F_OK) == 0 ? 'E' : 0, s->disk_pending = s->disk_ask ? 0 : 'E';
         else if (!name[0] && s->disk_type != DISK_AUTOLOAD) os_toast(s, u, "Name it first");
-        else if (s->disk_type == DISK_MPCPRJ) { // a folder of that name already: replace?
+        else if (s->disk_type == DISK_MPCPRJ || s->disk_type == DISK_XPM) { // a folder of that name already: replace?
             char dir[700], folder[800];
             type_dir(s, s->disk_type, dir, sizeof dir);
             snprintf(folder, sizeof folder, "%s/%s", dir, name);
@@ -2173,6 +2207,7 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
             break;
         case DF_SNDFMT: s->disk_snd3000 = d > 0; break;
         case DF_CLEAR: s->disk_clear = d > 0; break;
+        case DF_XPML: s->disk_xpm_layers = clampi(s->disk_xpm_layers + d, XPM_LOUDEST, XPM_MIX); break;
         case DF_TRACKS: s->disk_tracks = clampi(s->disk_tracks + d, 0, 2); break;
         case DF_MIX: s->disk_mix = d > 0; break;
         case DF_FILE: s->disk_file = clampi(s->disk_file + d, 0, s->disk_nfiles > 0 ? s->disk_nfiles - 1 : 0), disk_keep_bar(s); break;
@@ -2275,6 +2310,14 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
         if (s->disk_cursor == DF_CLEAR) lcd_inverse(u, 11, 6, v);
         else lcd_text(u, 11, 6, v);
     }
+    if (field_shown(s, DF_XPML)) { // each pad's layer: the loudest, one by number, or all mixed into one
+        lcd_text(u, 0, 7, "Layers:");
+        if (s->disk_xpm_layers == XPM_LOUDEST) snprintf(v, sizeof v, " LOUDEST ");
+        else if (s->disk_xpm_layers == XPM_MIX) snprintf(v, sizeof v, " MIX (tune/level/pan) ");
+        else snprintf(v, sizeof v, " LAYER %d ", s->disk_xpm_layers);
+        if (s->disk_cursor == DF_XPML) lcd_inverse(u, 7, 7, v);
+        else lcd_text(u, 7, 7, v);
+    }
     if (m == DISK_EXPORT && !is_mixdown(s->disk_type)) {
         static const char *const TR[3] = {"NONE", "MONO", "STEREO"};
         lcd_text(u, 0, 6, "Tracks:");
@@ -2338,7 +2381,7 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
     lcd_rule(u, BOTTOM_ROW, 0);
     if (s->disk_pending) { // what is about to happen, plainly, while it does
         static const char *const WHAT[DISK_TYPES] = {"project", "program", "sample", "settings", "autoload", "FX chain", "arp pattern",
-                                                     "track FX", "S600 osc", ".SND", "sequence", "MIDI file", "2000XL file", "2000XL program", "2000XL project", "MPC file", "MPC program", "MPC project", "", "", "", ""};
+                                                     "track FX", "S600 osc", ".SND", "XPM program", "sequence", "MIDI file", "2000XL file", "2000XL program", "2000XL project", "MPC file", "MPC program", "MPC project", "", "", "", ""};
         char a[40];
         int act = s->disk_pending;
         if (act == 'E') snprintf(a, sizeof a, "Starting export");

@@ -7231,6 +7231,176 @@ static void put32(unsigned char *p, uint32_t v) {
     p[0] = (unsigned char)v, p[1] = (unsigned char)(v >> 8), p[2] = (unsigned char)(v >> 16), p[3] = (unsigned char)(v >> 24);
 }
 
+// A chunk added to the end of a WAV, its RIFF size put right.
+static void wav_add_chunk(const char *path, const char *id, const void *body, uint32_t len) {
+    FILE *w = fopen(path, "r+b");
+    fseek(w, 0, SEEK_END);
+    long riff = ftell(w);
+    unsigned char h[8];
+    memcpy(h, id, 4), put32(h + 4, len);
+    fwrite(h, 1, 8, w), fwrite(body, 1, len, w);
+    if (len & 1) fputc(0, w);
+    unsigned char sz[4];
+    put32(sz, (uint32_t)(riff + 8 + (long)len + (len & 1) - 8));
+    fseek(w, 4, SEEK_SET);
+    fwrite(sz, 1, 4, w);
+    fclose(w);
+}
+
+// A modern MPC's drum program (.xpm): pad for pad, the loudest layer each; a chain WAV's slice
+// (from its slic chunk, else its atem JSON) cut out as a sound of its own, or the whole sample
+// trimmed when the slice is most of it; level, pan and tuning of the pad and layer together.
+static void test_xpm(void) {
+    seq_fresh();
+    char dir[] = "/tmp/claude-mpc-xpm-XXXXXX";
+    CHECK(mkdtemp(dir) != 0);
+    char p[600];
+    // Chain-Kit: four slices of 250 in its slic chunk. Chain-B: two, in its atem JSON only.
+    snprintf(p, sizeof p, "%s/Chain-Kit.WAV", dir);
+    struct sample *r = ramp(1000);
+    CHECK(wav_save(p, r, 32) == 0);
+    unsigned char slic[6 + 4 * 14] = {1, 0, 4, 0, 0, 0};
+    for (int i = 0; i < 4; i++) put32(slic + 6 + i * 14, (uint32_t)(i * 250)), put32(slic + 10 + i * 14, (uint32_t)(i * 250 + 250));
+    wav_add_chunk(p, "slic", slic, sizeof slic);
+    snprintf(p, sizeof p, "%s/samples", dir);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/samples/Chain-B.wav", dir); // in a folder inside
+    CHECK(wav_save(p, r, 32) == 0);
+    const char *atem = "{\"value0\": {\"Num slices\": 2, \"Slice 0\": {\"Start\": 0, \"End\": 100}, \"Slice 1\": {\"Start\": 100, \"End\": 1000}}}";
+    wav_add_chunk(p, "atem", atem, (uint32_t)strlen(atem));
+    snprintf(p, sizeof p, "%s/Snare.wav", dir);
+    CHECK(wav_save(p, r, 32) == 0);
+    sample_free(r);
+    const char *xml =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<MPCVObject>\n  <Program type=\"Drum\">\n    <ProgramName>Kit &amp; Co</ProgramName>\n"
+        "    <Instruments>\n"
+        "      <Instrument number=\"1\"><Volume>0.707946</Volume><Pan>0.750000</Pan><TuneCoarse>-2</TuneCoarse><MuteGroup>3</MuteGroup>"
+        "<Mono>True</Mono><TriggerMode>0</TriggerMode><VolumeDecay>1.000000</VolumeDecay><Layers>\n"
+        "        <Layer number=\"1\"><Active>True</Active><Volume>1.0</Volume><VelEnd>60</VelEnd><SampleName>Chain-Kit</SampleName><SliceIndex>0</SliceIndex></Layer>\n"
+        "        <Layer number=\"2\"><Active>True</Active><Volume>0.5</Volume><TuneFine>30</TuneFine><VelEnd>127</VelEnd><SampleName>Chain-Kit</SampleName>"
+        "<SliceIndex>2</SliceIndex><SliceStart>0</SliceStart><SliceEnd>999</SliceEnd></Layer>\n"
+        "        <Layer number=\"3\"><Active>True</Active><SampleName></SampleName><SliceIndex>128</SliceIndex></Layer>\n"
+        "      </Layers></Instrument>\n"
+        "      <Instrument number=\"2\"><Volume>0.707946</Volume><Layers><Layer number=\"1\"><SampleName></SampleName></Layer></Layers></Instrument>\n"
+        "      <Instrument number=\"3\"><Volume>0.353973</Volume><TriggerMode>1</TriggerMode><Layers>\n"
+        "        <Layer number=\"1\"><Active>True</Active><SampleName>Snare</SampleName><SliceIndex>129</SliceIndex><SliceStart>10</SliceStart><SliceEnd>300</SliceEnd></Layer>\n"
+        "      </Layers></Instrument>\n"
+        "      <Instrument number=\"4\"><Layers><Layer number=\"1\"><SampleName>Chain-B</SampleName><SliceIndex>1</SliceIndex></Layer></Layers></Instrument>\n"
+        "      <Instrument number=\"5\"><Layers><Layer number=\"1\"><SampleName>Gone</SampleName><SliceIndex>128</SliceIndex></Layer></Layers></Instrument>\n"
+        "      <Instrument number=\"6\"><Layers><Layer number=\"1\"><SampleName>Chain-Kit</SampleName><SliceIndex>3</SliceIndex></Layer></Layers></Instrument>\n"
+        "      <Instrument number=\"7\"><Volume>0.707946</Volume><Layers>\n" // a stack: both play on every hit
+        "        <Layer number=\"1\"><SampleName>Chain-Kit</SampleName><SliceIndex>1</SliceIndex></Layer>\n"
+        "        <Layer number=\"2\"><Volume>0.5</Volume><Pan>0.0</Pan><TuneCoarse>12</TuneCoarse><SampleName>Snare</SampleName><SliceIndex>128</SliceIndex></Layer>\n"
+        "      </Layers></Instrument>\n"
+        "    </Instruments>\n  </Program>\n</MPCVObject>\n";
+    snprintf(p, sizeof p, "%s/My Kit.xpm", dir);
+    FILE *f = fopen(p, "wb");
+    fputs(xml, f);
+    fclose(f);
+    int layers = 0, mixed = 0;
+    CHECK(disk_xpm_program_load(&os, 3, p, XPM_LOUDEST, &layers, &mixed) == 5 && layers == 2 && !mixed && os.mpc_missing == 1);
+    CHECK(!strcmp(os.programs[3].name, "Kit & Co") && os.program == 0);
+    const struct os_pad *a = &os.programs[3].pads[0], *c = &os.programs[3].pads[2], *d = &os.programs[3].pads[3];
+    const struct os_pad *e = &os.programs[3].pads[5];
+    // Pad 1: the hard layer, slice 3 of the chain (500..750), a sound of its own.
+    CHECK(a->s && a->s->frames == 250 && fabsf(a->s->data[0] - 501.0f / 1000.0f) < 1e-6f && a->p.start == 0 && a->p.end == 250);
+    CHECK(a->p.volume == 50 && a->p.pan == 25 && a->p.semi == -1 && a->p.fine == -70 && a->p.mute_group == 3 && a->p.mono && !a->p.gate);
+    CHECK(a->p.decay_ms == 0 && !strcmp(a->name, "Kit 3"));
+    CHECK(!os.programs[3].pads[1].s && !os.programs[3].pads[4].s); // no sample; not found
+    // Pad 3: its own trim on the whole sample, held while pressed, 6 dB down.
+    CHECK(c->s && c->s->frames == 1000 && c->p.start == 10 && c->p.end == 301 && c->p.gate && c->p.volume == 50 && !strcmp(c->name, "Snare"));
+    // Pad 4: from the atem JSON; most of the sample, so the sample whole, trimmed.
+    CHECK(d->s && d->s->frames == 1000 && d->p.start == 100 && d->p.end == 1000 && d->p.volume == 100);
+    // Pad 6: the same chain, read again for it, another slice.
+    CHECK(e->s && e->s != a->s && e->s->frames == 250 && fabsf(e->s->data[0] - 751.0f / 1000.0f) < 1e-6f);
+    CHECK(os.programs[3].pads[6].s && os.programs[3].pads[6].s->frames == 250 && !strcmp(os.programs[3].pads[6].name, "Kit 2"));
+    // LAYER 1: pad 1's soft layer (slice 1), at the pad's level, pan and tuning only; pad 7's first.
+    CHECK(disk_xpm_program_load(&os, 4, p, 1, &layers, &mixed) == 5 && layers == 2 && !mixed);
+    a = &os.programs[4].pads[0];
+    CHECK(a->s && a->s->frames == 250 && fabsf(a->s->data[0] - 1.0f / 1000.0f) < 1e-6f && a->p.volume == 100 && a->p.semi == -2 && a->p.fine == 0);
+    // LAYER 2: pad 7's second layer, the whole Snare an octave up, its level and pan on the pad.
+    CHECK(disk_xpm_program_load(&os, 4, p, 2, &layers, &mixed) == 5);
+    const struct os_pad *g = &os.programs[4].pads[6];
+    CHECK(g->s && g->s->frames == 1000 && g->p.semi == 12 && g->p.volume == 50 && g->p.pan == -50);
+    // MIX: pad 1's layers are velocity-switched, so the hard one alone; pad 7's two summed, each
+    // with its tuning, level and pan: slice 2 in the middle, the Snare an octave up (500 frames),
+    // a quarter as loud (level 0.5, squared) and hard left.
+    CHECK(disk_xpm_program_load(&os, 4, p, XPM_MIX, &layers, &mixed) == 5 && mixed == 1 && layers == 1);
+    a = &os.programs[4].pads[0];
+    CHECK(a->s && a->s->frames == 250 && fabsf(a->s->data[0] - 501.0f / 1000.0f) < 1e-6f && a->p.volume == 50);
+    CHECK(g->s && g->s->channels == 2 && g->s->frames == 500 && g->p.volume == 100 && g->p.pan == 0 && g->p.semi == 0);
+    CHECK(fabsf(g->s->data[0] - (251.0f / 1000.0f + 0.25f * (float)M_SQRT2 / 1000.0f)) < 1e-5f && fabsf(g->s->data[1] - 251.0f / 1000.0f) < 1e-5f);
+    CHECK(fabsf(g->s->data[300 * 2] - 0.25f * (float)M_SQRT2 * 601.0f / 1000.0f) < 1e-5f && fabsf(g->s->data[300 * 2 + 1]) < 1e-6f);
+    { // a stack that peaks over full scale: under it, the pad louder to make up (volume squared)
+        snprintf(p, sizeof p, "%s/Loud.wav", dir);
+        struct sample *k = constant(100);
+        CHECK(wav_save(p, k, 32) == 0);
+        sample_free(k);
+        snprintf(p, sizeof p, "%s/Loud.xpm", dir);
+        f = fopen(p, "wb");
+        fputs("<MPCVObject><Program type=\"Drum\"><Instruments><Instrument number=\"1\"><Volume>0.353973</Volume><Layers>"
+              "<Layer number=\"1\"><SampleName>Loud</SampleName></Layer><Layer number=\"2\"><SampleName>Loud</SampleName></Layer>"
+              "</Layers></Instrument></Instruments></Program></MPCVObject>", f);
+        fclose(f);
+        CHECK(disk_xpm_program_load(&os, 4, p, XPM_MIX, &layers, &mixed) == 1 && mixed == 1);
+        const struct os_pad *l = &os.programs[4].pads[0];
+        CHECK(l->s && fabsf(l->s->data[0] - 0.999f) < 1e-5f && l->p.volume == 71); // 2.0 brought to 0.999: 50 * sqrt(2.002)
+        snprintf(p, sizeof p, "%s/My Kit.xpm", dir);
+    }
+    // Saved as an XPM and loaded back: the same pads. Two pads playing one sound: one WAV.
+    os_set_program(&os, 3);
+    os_pad_load(&os, 7, os.programs[3].pads[2].s, "Snare");
+    os.programs[3].pads[7].p.start = 20, os.programs[3].pads[7].p.end = 40;
+    os_set_program(&os, 0);
+    char out[700];
+    snprintf(out, sizeof out, "%s/MyKit", dir);
+    int nw = 0;
+    CHECK(disk_xpm_program_save(&os, 3, out, "MyKit", &nw) == 0 && nw == 5);
+    snprintf(p, sizeof p, "%s/MyKit/MyKit.xpm", dir);
+    CHECK(disk_xpm_program_load(&os, 4, p, XPM_LOUDEST, &layers, &mixed) == 6 && layers == 0 && os.mpc_missing == 0);
+    CHECK(!strcmp(os.programs[4].name, "Kit & Co"));
+    for (int i = 0; i < OS_PADS; i++) {
+        const struct os_pad *x = &os.programs[3].pads[i], *y = &os.programs[4].pads[i];
+        CHECK(!x->s == !y->s);
+        if (!x->s || !y->s) continue;
+        CHECK(y->s->frames == x->s->frames && y->s->channels == x->s->channels && y->p.start == x->p.start && y->p.end == x->p.end);
+        CHECK(fabsf(y->s->data[y->s->frames / 2] - x->s->data[x->s->frames / 2]) < 1e-6f); // 24 bits
+        CHECK(y->p.volume == x->p.volume && y->p.pan == x->p.pan && y->p.semi == x->p.semi && y->p.fine == x->p.fine);
+        CHECK(y->p.gate == x->p.gate && y->p.mono == x->p.mono && y->p.mute_group == x->p.mute_group && y->p.decay_ms == x->p.decay_ms);
+    }
+    CHECK(os.programs[4].pads[7].s == os.programs[4].pads[2].s); // the one WAV, on both
+    snprintf(p, sizeof p, "%s/MyKit/Snare.WAV", dir);
+    CHECK(access(p, F_OK) == 0);
+    snprintf(p, sizeof p, "%s/My Kit.xpm", dir);
+    // Not a drum program; not an XPM.
+    f = fopen(p, "wb");
+    fputs("<MPCVObject><Program type=\"Keygroup\"><Instruments></Instruments></Program></MPCVObject>", f);
+    fclose(f);
+    CHECK(disk_xpm_program_load(&os, 4, p, XPM_LOUDEST, &layers, &mixed) == -2);
+    snprintf(p, sizeof p, "%s/Snare.wav", dir);
+    CHECK(disk_xpm_program_load(&os, 4, p, XPM_LOUDEST, &layers, &mixed) == -1);
+    if (getenv("MPC_XPM")) { // a real one, to look at: MPC_XPM=path/Kit.xpm
+        int got = disk_xpm_program_load(&os, 5, getenv("MPC_XPM"), getenv("MPC_XPM_LAYERS") ? atoi(getenv("MPC_XPM_LAYERS")) : XPM_LOUDEST, &layers, &mixed);
+        printf("  %s: %d pads, %d layered, %d mixed, %d not found, \"%s\"\n", getenv("MPC_XPM"), got, layers, mixed, os.mpc_missing, os.programs[5].name);
+        for (int i = 0; i < OS_PADS; i++) {
+            const struct os_pad *x = &os.programs[5].pads[i];
+            if (x->s)
+                printf("    pad %3d %-16s %7d frames %d ch %d Hz, %d..%d vol %d pan %d tune %d/%d att %d dec %d%s%s mute %d\n", i + 1, x->name,
+                       x->s->frames, x->s->channels, x->s->rate, x->p.start, x->p.end, x->p.volume, x->p.pan, x->p.semi, x->p.fine,
+                       x->p.attack_ms, x->p.decay_ms, x->p.gate ? " held" : "", x->p.mono ? " mono" : "", x->p.mute_group);
+        }
+        if (getenv("MPC_XPM_SAVE")) { // and saved again: MPC_XPM_SAVE=folder
+            int nw = 0;
+            const char *sv = getenv("MPC_XPM_SAVE"), *sl = strrchr(sv, '/');
+            printf("  saved to %s: %d, %d WAVs\n", sv, disk_xpm_program_save(&os, 5, sv, sl ? sl + 1 : sv, &nw), nw);
+        }
+    }
+    char cmd[700];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    CHECK(system(cmd) == 0);
+    seq_fresh();
+}
+
 // A sequence saved on its own and loaded into another; a MIDI file's tracks onto the first empty
 // tracks; an MPC .ALL's sequence, its drum notes onto pads by the program file beside it; an MPC
 // program and its WAV.
@@ -7596,6 +7766,7 @@ static void test_bank_jump(void) {
 }
 
 static void test_disk_type_order(void) {
+    CHECK(DISK_SND + 1 == DISK_XPM && DISK_XPM + 1 == DISK_SEQFILE);
     CHECK(DISK_MIDI + 1 == DISK_XLSEQ && DISK_XLSEQ + 1 == DISK_XLPGM && DISK_XLPGM + 1 == DISK_XLPRJ && DISK_XLPRJ + 1 == DISK_MPC && DISK_MPC + 1 == DISK_MPCPGM &&
           DISK_MPCPGM + 1 == DISK_MPCPRJ && DISK_MPCPRJ + 1 == DISK_SEQUENCE);
 }
@@ -10973,6 +11144,7 @@ int main(int argc, char **argv) {
     test_knob_modes();
     test_tc_knobs();
     test_seq_files(argc > 1 ? argv[1] : 0);
+    test_xpm();
     test_shift_erase_copy(argc > 1 ? argv[1] : 0);
     test_arpeggiator(argc > 1 ? argv[1] : 0);
     test_s600_lpf();
