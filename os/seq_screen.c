@@ -622,9 +622,13 @@ static void move_cursor(struct os *s, const struct field *f, int n, int *cursor,
 // The wheel, its push and -/+ on a page of fields. Caller holds the lock.
 static void edit_fields(struct os *s, const struct input *in, const struct field *f, int n, int *cursor) {
     if (!field_shown(s, f[*cursor].id)) move_cursor(s, f, n, cursor, 1);
-    if (in->encoder_press) move_cursor(s, f, n, cursor, in->shift ? -1 : 1);
-    int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
-    if (d) change(s, f[*cursor].id, d, in->shift);
+    // SHIFT + turn on Snd: (Wheel Turn VALUE) keeps its own job: the sounds no pad plays.
+    int keep = f[*cursor].id == F_PSND && !s->wheel_fields && in->shift && !in->encoder_press;
+    int moves = keep ? 0 : os_wheel_moves(s, in);
+    for (int k = 0; k < abs(moves); k++) move_cursor(s, f, n, cursor, moves < 0 ? -1 : 1);
+    int wheel = keep ? in->encoder : os_wheel_value(s, in), pm = input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    if (wheel) change(s, f[*cursor].id, wheel, os_wheel_fine(s, in));
+    if (pm) change(s, f[*cursor].id, pm, f[*cursor].id == F_BPM); // - and + on BPM: a tenth at a time
 }
 
 static const char *status_text(const struct seq *sq) {
@@ -1049,10 +1053,11 @@ void seq_screen_frame(struct os *s, struct ui *u, const struct input *in) {
     if (input_down(in, IN_B1)) k->on = !k->on;
     if (input_down(in, IN_B2)) sq->track = clampi(sq->track - 1, 0, SEQ_TRACKS - 1);
     if (input_down(in, IN_B3)) sq->track = clampi(sq->track + 1, 0, SEQ_TRACKS - 1);
-    if (lcd_layout == LAYOUT_2000XL && in->encoder_press) { // reading order on the XL's layout
-        main_xl_push(s, in->shift ? -1 : 1);
+    int xl_moves = lcd_layout == LAYOUT_2000XL ? os_wheel_moves(s, in) : 0;
+    if (xl_moves) { // reading order on the XL's layout
+        for (int k2 = 0; k2 < abs(xl_moves); k2++) main_xl_push(s, xl_moves < 0 ? -1 : 1);
         quiet = *in;
-        quiet.encoder_press = 0;
+        quiet.encoder_press = 0, quiet.encoder = 0;
         in = &quiet;
     }
     edit_fields(s, in, MAIN_FIELDS, COUNT(MAIN_FIELDS), &s->cursor_play);
@@ -2398,8 +2403,8 @@ void seq_copy_frame(struct os *s, struct ui *u, const struct input *in) {
         os_toast(s, u, "Pick another sequence");
     }
     if (!s->copy_ask) {
-        if (in->encoder_press) s->cursor_copy = !s->cursor_copy;
-        int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+        if (os_wheel_moves(s, in)) s->cursor_copy = !s->cursor_copy;
+        int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
         int *v = s->cursor_copy ? &s->copy_to : &s->copy_from;
         if (d) *v = clampi(*v + d, 0, SEQ_COUNT - 1);
     }

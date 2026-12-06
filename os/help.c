@@ -535,7 +535,9 @@ static const struct {
      "track's next note. AT ONCE: a mute or unmute is heard at once.\f"
      "Page 3. Outs to DAW: ON (to start): with USB Indiv Out on, what is on each output (mono or a "
      "pair, and its name) goes to the computer over USB MIDI, when it changes and at each Start. "
-     "LA DAW names its tracks from it. OFF: nothing extra is sent."},
+     "LA DAW names its tracks from it. OFF: nothing extra is sent.\n"
+     "Wheel Turn: VALUE (to start): the turn changes the value, SHIFT + turn moves the cursor "
+     "(as the push does). FIELD: the turn moves the cursor, SHIFT + turn changes the value."},
     {OS_DISK, -1, "Save/Load",
      "SAVE, LOAD or EXPORT. Types: project (everything), program, sample, settings, autoload "
      "(loaded at power-on), FX chain (the input chain), arp pattern (a USER step pattern), "

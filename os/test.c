@@ -1649,8 +1649,7 @@ static void test_seq_screens(const char *shot_dir) {
     in.encoder = 2;
     frame(&in);
     CHECK(os.seq.sequence[0].tempo10 == 1220);
-    in.shift = 1, in.held = 1u << IN_SHIFT;
-    in.encoder = -1;
+    in = blank(), in.down = in.held = 1u << IN_MINUS; // - and +: a tenth
     frame(&in);
     CHECK(os.seq.sequence[0].tempo10 == 1219);
 
@@ -5403,7 +5402,7 @@ static void test_edit_all(void) {
     tap(IN_B1); // Trim: each pad's own
     os.frame_slot = 1;
     in = blank();
-    in.encoder = -1, in.shift = 1, in.held = 1u << IN_SHIFT;
+    in.down = in.held = 1u << IN_MINUS; // a frame at a time
     frame(&in);
     CHECK(os.pads[0].p.end == 99 && os.pads[1].p.end == 200);
     in = blank();
@@ -11009,6 +11008,36 @@ static void test_outs_to_daw(void) {
     for (int i = 0; i < 3; i++) render(128);
 }
 
+// SHIFT + turn moves the cursor as the push does (Wheel Turn VALUE); Wheel Turn FIELD swaps them.
+static void test_wheel_turn(void) {
+    seq_fresh();
+    os.cursor_play = 0;
+    struct input in = blank();
+    in.encoder = 1, in.shift = 1, in.held = 1u << IN_SHIFT;
+    frame(&in);
+    CHECK(os.cursor_play == 1); // to BPM
+    int bpm = os.seq.sequence[0].tempo10;
+    in = blank(), in.encoder = 2;
+    frame(&in);
+    CHECK(os.cursor_play == 1 && os.seq.sequence[0].tempo10 == bpm + 20);
+    in = blank(), in.encoder = -1, in.shift = 1, in.held = 1u << IN_SHIFT;
+    frame(&in);
+    CHECK(os.cursor_play == 0 && os.seq.sequence[0].tempo10 == bpm + 20);
+    os.wheel_fields = 1; // FIELD: the turn moves, SHIFT + turn changes
+    in = blank(), in.encoder = 1;
+    frame(&in);
+    CHECK(os.cursor_play == 1 && os.seq.sequence[0].tempo10 == bpm + 20);
+    in = blank(), in.encoder = -2, in.shift = 1, in.held = 1u << IN_SHIFT;
+    frame(&in);
+    CHECK(os.cursor_play == 1 && os.seq.sequence[0].tempo10 == bpm); // the whole BPM
+    char line[256];
+    prefs_save_line(&os, line, sizeof line);
+    os.wheel_fields = 0;
+    prefs_load_line(&os, line);
+    CHECK(os.wheel_fields == 1);
+    os.wheel_fields = 0;
+}
+
 int main(int argc, char **argv) {
     if (getenv("MPC_TEST_LAYOUT")) forced_layout = atoi(getenv("MPC_TEST_LAYOUT"));
     if (getenv("DEMO_PROJECT")) return demo_project(getenv("DEMO_PROJECT")) != 0 || failures != 0;
@@ -11022,6 +11051,7 @@ int main(int argc, char **argv) {
     test_reverse_loop_stays_in_bounds();
     test_gate();
     test_note_on_toggle();
+    test_wheel_turn();
     test_one_shot_ignores_release();
     test_mono_and_poly();
     test_mute_group();

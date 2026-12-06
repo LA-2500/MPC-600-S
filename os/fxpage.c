@@ -182,8 +182,8 @@ void print_frame(struct os *s, struct ui *u, const struct input *in) {
     if (input_down(in, IN_B2)) print_preview(s, u);
     if (input_down(in, IN_B3)) print_now(s, u);
     if (s->print_type <= FX_OFF || s->print_type >= FX_COUNT) print_set_type(s, FX_ASR_HALL);
-    if (in->encoder_press) s->cursor_print = (s->cursor_print + (in->shift ? P_FIELDS - 1 : 1)) % P_FIELDS;
-    int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    s->cursor_print = os_cursor_step(s, in, s->cursor_print, P_FIELDS);
+    int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     int cat = fx_cat_of(s->print_type);
     if (d) switch (s->cursor_print) {
         case P_CAT: {
@@ -685,9 +685,10 @@ void infx_frame(struct os *s, struct ui *u, const struct input *in) {
         changed(s, u);
     }
     int type = atomic_load(&c->type[sl]), p[3];
-    if (in->encoder_press) {
+    int moves = os_wheel_moves(s, in);
+    if (moves) {
         for (int guard = 0; guard < I_FIELDS; guard++) {
-            s->cursor_infx = (s->cursor_infx + (in->shift ? I_FIELDS - 1 : 1)) % I_FIELDS;
+            s->cursor_infx = (s->cursor_infx + (moves < 0 ? I_FIELDS - 1 : 1)) % I_FIELDS;
             if (s->cursor_infx == I_INPUT && s->infx_mode == FXM_TRACK) continue; // no input in Track/Mixer
             if ((s->cursor_infx == I_GAIN || s->cursor_infx == I_BRIGHT) && (s->infx_mode != FXM_INPUT || s->input_src != INPUT_INST))
                 continue; // Gain and Bright: only for INST
@@ -696,7 +697,7 @@ void infx_frame(struct os *s, struct ui *u, const struct input *in) {
         }
     }
     for (int k = 0; k < 3; k++) p[k] = atomic_load(&c->p[sl][k]);
-    int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d) switch (s->cursor_infx) {
         case I_TYPE:
             set_mode(s, clamp(s->infx_mode + d, 0, FXM_COUNT - 1));
@@ -1102,8 +1103,8 @@ void inserts_frame(struct os *s, struct ui *u, const struct input *in) {
     n = chain_of(s, t, chain);
     if (s->ins_sel >= n) s->ins_sel = n ? n - 1 : 0;
     int slot = n ? chain[s->ins_sel] : -1, type = slot >= 0 ? atomic_load(&s->ins.type[slot]) : FX_OFF;
-    if (in->encoder_press) s->ins_cursor = (s->ins_cursor + (in->shift ? INS_FIELDS - 1 : 1)) % INS_FIELDS;
-    int d = (os_ctl_busy(s) ? 0 : in->encoder) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS); // not the knobs' shaking
+    s->ins_cursor = os_cursor_step(s, in, s->ins_cursor, INS_FIELDS);
+    int d = (os_ctl_busy(s) ? 0 : os_wheel_value(s, in)) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS); // not the knobs' shaking
     if (d && slot >= 0) {
         switch (s->ins_cursor) {
         case INS_SEL: s->ins_sel = clampi_ins(s->ins_sel + d, 0, n - 1); break;

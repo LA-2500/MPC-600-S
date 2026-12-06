@@ -136,6 +136,25 @@ int os_pad_slot(const struct os *s, int pad) {
 }
 
 // A pad lets go of its sample. The sample goes once no pad in any program uses it.
+// SHIFT + turn moves the cursor (Wheel Turn VALUE), or the turn alone does (FIELD).
+static int wheel_turn_moves(const struct os *s, const struct input *in) {
+    return in->encoder && (s->wheel_fields ? !in->shift : in->shift);
+}
+
+int os_wheel_moves(const struct os *s, const struct input *in) {
+    if (in->encoder_press) return in->shift ? -1 : 1;
+    return wheel_turn_moves(s, in) ? in->encoder : 0;
+}
+
+int os_wheel_value(const struct os *s, const struct input *in) {
+    return wheel_turn_moves(s, in) ? 0 : in->encoder;
+}
+
+int os_cursor_step(const struct os *s, const struct input *in, int cursor, int n) {
+    int d = os_wheel_moves(s, in);
+    return n > 0 ? ((cursor + d) % n + n) % n : cursor;
+}
+
 static void release_sample(struct os *s, struct sample *old) {
     if (old && --old->refs <= 0) engine_retire(s->engine, old);
 }
@@ -1793,18 +1812,20 @@ static void handle_sample_screen(struct os *s, const struct ui *u, const struct 
 
     if (input_down(in, IN_CHOP) && in->shift)
         toggle(s, u, offsetof(struct pad_params, gate), "Note On: On", "Note On: Off");
-    if (in->encoder_press) {
-        move_frame(s, in->shift ? -1 : 1);
+    // SHIFT + turn on Sample: (Wheel Turn VALUE) keeps its own job: the sounds no pad plays.
+    int moves = s->frame_slot < 0 && in->shift && !s->wheel_fields && !in->encoder_press ? 0 : os_wheel_moves(s, in);
+    if (moves) {
+        for (int k = 0; k < abs(moves); k++) move_frame(s, moves < 0 ? -1 : 1);
     } else if (s->frame_slot < 0) { // Sample: the wheel, - and + step the pad through the sounds in memory
         int d = in->encoder + (in->shift ? 0 : input_down(in, IN_PLUS) - input_down(in, IN_MINUS));
-        if (d && in->shift && in->encoder) { // only the sounds no pad plays
+        if (d && in->shift && !s->wheel_fields && in->encoder) { // only the sounds no pad plays
             if (!os_pad_step_free(s, s->selected, in->encoder)) toast(s, u, "No unused sounds in memory");
         } else if (d) {
             os_pad_step_sound(s, s->selected, d);
         }
     }
     const struct param *framed = s->frame_slot >= 0 ? &PAGES[s->page][s->frame_slot] : &PAGES[s->page][0];
-    if (s->frame_slot >= 0 && framed->name && in->encoder && !in->encoder_press) param_nudge(s, framed, in->encoder, in->shift);
+    if (s->frame_slot >= 0 && framed->name && !moves && os_wheel_value(s, in)) param_nudge(s, framed, in->encoder, os_wheel_fine(s, in));
     if (s->frame_slot >= 0 && framed->name) {
         if (input_down(in, IN_PLUS) && !in->shift) param_nudge(s, framed, 1, 1);
         if (input_down(in, IN_MINUS) && !in->shift) param_nudge(s, framed, -1, 1);
@@ -2283,8 +2304,8 @@ static void handle_loop_screen(struct os *s, const struct ui *u, const struct in
     if (input_down(in, IN_B3) && s->cursor_loop == 3) loop_op(s, u);
     if (input_down(in, IN_CHOP) && in->shift)
         toggle(s, u, offsetof(struct pad_params, gate), "Note On: On", "Note On: Off");
-    if (in->encoder_press) s->cursor_loop = (s->cursor_loop + (in->shift ? LOOP_FIELDS - 1 : 1)) % LOOP_FIELDS;
-    else loop_nudge(s, u, in->encoder, in->shift);
+    if (os_wheel_moves(s, in)) s->cursor_loop = os_cursor_step(s, in, s->cursor_loop, LOOP_FIELDS);
+    else loop_nudge(s, u, in->encoder, os_wheel_fine(s, in));
     if (!in->shift) loop_nudge(s, u, input_down(in, IN_PLUS) - input_down(in, IN_MINUS), 1);
     for (int i = 0; i < 3; i++) { // K1 Loop St, K2 Loop End, K3 Do
         if (!in->knob_moved[i]) continue;

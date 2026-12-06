@@ -18,8 +18,8 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.1"
-#define OS_VERSION "LA Version " OS_NUMBER " (12/04/26)" // 26 columns: a four-digit year will not fit
+#define OS_NUMBER "2.1A"
+#define OS_VERSION "LA Version " OS_NUMBER " (12/06/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
 #define OS_POWER_FORCE_MS 15000 // if an orderly shutdown has not finished by then, cut the power
@@ -307,6 +307,7 @@ struct os {
     unsigned char outs_sent[160]; // that message as last sent, to send again only when it changes
     int outs_sent_n, outs_sent_playing;
     int outs_daw; // Additional Settings 3, Outs to DAW: that message sent (ON to start)
+    int wheel_fields; // Additional Settings 3, Wheel Turn: 0 VALUE (SHIFT + turn moves the cursor), 1 FIELD (the other way)
     void (*midi_ports)(int ext, int usb); // which ports are switched on, or NULL
     int midi_held[128]; // engine slot + 1 a MIDI note is sounding on, or 0
     int midi_key[128], midi_rec[128]; // its key, and the pad it was recorded as (or -1)
@@ -534,6 +535,13 @@ int os_sounds(const struct os *s, struct sample **list, const char **names, int 
 void os_pad_assign(struct os *s, int slot, struct sample *n, const char *name);
 void os_pad_step_sound(struct os *s, int slot, int d); // d places on through os_sounds
 int os_pad_step_free(struct os *s, int slot, int d); // the same through the sounds no pad plays; 0: none
+// The wheel on a page of fields. Pushed, it moves the cursor (SHIFT + push: back). Turned, it changes the
+// value; with SHIFT held it moves the cursor instead (Wheel Turn FIELD swaps the two).
+int os_wheel_moves(const struct os *s, const struct input *in);       // the cursor's steps this frame (+ on, - back)
+int os_wheel_value(const struct os *s, const struct input *in);       // the wheel's steps for the value (0 when it moves)
+int os_cursor_step(const struct os *s, const struct input *in, int cursor, int n); // the cursor moved, among n fields
+// SHIFT's fine step on the turn: only with Wheel Turn VALUE (with FIELD, SHIFT + turn is the plain value).
+#define os_wheel_fine(s, in) ((in)->shift && !(s)->wheel_fields)
 
 // Reads the settings file at s->settings_path, if there is one.
 void os_load_settings(struct os *s);

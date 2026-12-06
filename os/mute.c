@@ -192,8 +192,8 @@ void mute_frame(struct os *s, struct ui *u, const struct input *in) {
         ui_wake(u, 1);
         return;
     }
-    if (in->encoder_press) s->cursor_mute = (s->cursor_mute + 1) % M_FIELDS;
-    int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    s->cursor_mute = os_cursor_step(s, in, s->cursor_mute, M_FIELDS);
+    int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d && s->cursor_mute == M_TYPE) s->mute_type = clampi(s->mute_type + d, 0, MUTE_TYPES - 1);
     if (d && s->cursor_mute == M_NEXT) queue_sequence(s, (sq->next >= 0 ? sq->next : sq->current) + d);
 

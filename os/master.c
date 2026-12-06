@@ -225,7 +225,7 @@ void master_frame(struct os *s, struct ui *u, const struct input *in) {
     if (input_down(in, IN_B1) || input_down(in, IN_B2))
         for (int i = 0; i < 3; i++) s->knob_caught[i] = 0;
     if (input_down(in, IN_B3)) atomic_store(&m->bypass, !atomic_load(&m->bypass)), s->master_dirty = 1;
-    int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     int comp = atomic_load(&m->comp);
     char v[32];
     lcd_text(u, 0, KEY_ROW, "<EQ>");
@@ -234,7 +234,7 @@ void master_frame(struct os *s, struct ui *u, const struct input *in) {
     else lcd_text(u, 18, KEY_ROW, "<Bypass>");
     if (s->master_page == 0) {
         lcd_inverse(u, 0, KEY_ROW, "<EQ>");
-        if (in->encoder_press) s->cursor_master = (s->cursor_master + (in->shift ? ME_FIELDS - 1 : 1)) % ME_FIELDS;
+        s->cursor_master = os_cursor_step(s, in, s->cursor_master, ME_FIELDS);
         int f = s->cursor_master;
         if (d) {
             atomic_int *p = eq_field(m, f);
@@ -268,7 +268,7 @@ void master_frame(struct os *s, struct ui *u, const struct input *in) {
         lcd_inverse(u, 9, KEY_ROW, "<Comp>");
         int n = comp == MCOMP_DBX ? MC_FIELDS : comp == MCOMP_VINYL ? MC_EASY : 1;
         if (s->cursor_master >= n) s->cursor_master = 0;
-        if (in->encoder_press) s->cursor_master = (s->cursor_master + (in->shift ? n - 1 : 1)) % n;
+        s->cursor_master = os_cursor_step(s, in, s->cursor_master, n);
         int f = s->cursor_master;
         if (d && f == MC_TYPE) atomic_store(&m->comp, clampi(comp + d, 0, MCOMP_TYPES - 1)), s->master_dirty = 1;
         else if (d && f == MC_EASY) atomic_store(&m->overeasy, d > 0), s->master_dirty = 1;

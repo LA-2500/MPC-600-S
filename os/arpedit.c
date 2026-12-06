@@ -181,8 +181,8 @@ void arpedit_frame(struct os *s, struct ui *u, const struct input *in) {
     pthread_mutex_lock(&sq->lock);
     struct seq_arp_steps *p = pattern(s);
     if (!s->arpedit_ask) {
-        if (in->encoder_press) s->cursor_arpedit = (s->cursor_arpedit + (in->shift ? AE_FIELDS - 1 : 1)) % AE_FIELDS;
-        int d = in->encoder + (in->shift ? 0 : input_down(in, IN_PLUS) - input_down(in, IN_MINUS));
+        s->cursor_arpedit = os_cursor_step(s, in, s->cursor_arpedit, AE_FIELDS);
+        int d = os_wheel_value(s, in) + (in->shift ? 0 : input_down(in, IN_PLUS) - input_down(in, IN_MINUS));
         if (d) change(s, p, s->cursor_arpedit, d);
         knobs(s, p, in);
     }

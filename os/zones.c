@@ -356,8 +356,8 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
     if (s->cursor_zones >= n) s->cursor_zones = 0;
     int editing = s->zone_phase == ZP_SETUP || s->zone_phase == ZP_ASSIGN;
     if (editing) {
-        if (in->encoder_press) s->cursor_zones = (s->cursor_zones + (in->shift ? n - 1 : 1)) % n;
-        int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+        s->cursor_zones = os_cursor_step(s, in, s->cursor_zones, n);
+        int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
         if (d && (sm || s->zone_phase == ZP_ASSIGN)) change(s, list[s->cursor_zones], d);
     }
 

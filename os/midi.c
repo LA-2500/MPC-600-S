@@ -126,8 +126,8 @@ void midi_frame(struct os *s, struct ui *u, const struct input *in) {
         ui_wake(u, 1);
         return;
     }
-    if (in->encoder_press) s->cursor_midi = (s->cursor_midi + (in->shift ? n - 1 : 1)) % n;
-    int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    s->cursor_midi = os_cursor_step(s, in, s->cursor_midi, n);
+    int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d) m_change(&s->midi, list[s->cursor_midi], d);
     n = m_fields(s, list);
     if (s->cursor_midi >= n) s->cursor_midi = n - 1;
@@ -179,8 +179,8 @@ void ccmap_frame(struct os *s, struct ui *u, const struct input *in) {
         s->cc_learn = 0;
         os_toast(s, u, "CC Map: default");
     }
-    if (in->encoder_press) s->cursor_ccmap = (s->cursor_ccmap + (in->shift ? n - 1 : 1)) % n, s->cc_learn = 0;
-    int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    if (os_wheel_moves(s, in)) s->cursor_ccmap = os_cursor_step(s, in, s->cursor_ccmap, n), s->cc_learn = 0;
+    int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d && s->cursor_ccmap == C_ON) m->mixer_cc = d > 0, os_save_settings(s);
     else if (d && s->cursor_ccmap == C_TARGET) m->cc_target = d > 0 ? CCT_SELECTED : CCT_BANK;
     else if (d) m->cc[s->cursor_ccmap - C_FIRST] = clampi(m->cc[s->cursor_ccmap - C_FIRST] + d, -1, 127); // below 0 is OFF
@@ -308,8 +308,8 @@ static void template_frame(struct os *s, struct ui *u, const struct input *in) {
         os_toast(s, u, "Template applied");
         return;
     }
-    if (in->encoder_press) s->cursor_padtpl = (s->cursor_padtpl + (in->shift ? nf - 1 : 1)) % nf;
-    int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    s->cursor_padtpl = os_cursor_step(s, in, s->cursor_padtpl, nf);
+    int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d) switch (fields[s->cursor_padtpl]) {
         case 0: s->padtpl_kind = clampi(s->padtpl_kind + d, 0, PADTPL_KINDS - 1); break;
         case 1: s->padtpl_root = ((s->padtpl_root + d) % 12 + 12) % 12; break;

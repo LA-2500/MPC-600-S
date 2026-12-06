@@ -103,8 +103,8 @@ void song_frame(struct os *s, struct ui *u, const struct input *in) {
         if (insert_step(g, at, seq) == 0 && at < g->nsteps - 1) g->step[at].reps = g->step[at + 1].reps;
     }
     if (input_down(in, IN_B3)) export_to = empty_sequence(sq, g); // <Convert>
-    if (in->encoder_press) s->cursor_song = (s->cursor_song + (in->shift ? G_FIELDS - 1 : 1)) % G_FIELDS;
-    int d = in->encoder + (in->shift ? 0 : input_down(in, IN_PLUS) - input_down(in, IN_MINUS));
+    s->cursor_song = os_cursor_step(s, in, s->cursor_song, G_FIELDS);
+    int d = os_wheel_value(s, in) + (in->shift ? 0 : input_down(in, IN_PLUS) - input_down(in, IN_MINUS));
     if (d) {
         switch (s->cursor_song) {
         case G_SONG: s->song_sel = clampi(s->song_sel + d, 0, SEQ_SONGS - 1), s->song_step_sel = 0; break;

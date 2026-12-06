@@ -70,7 +70,7 @@
   <div class="line">MIDI PRODUCTION CENTER</div>
   <div class="rule"></div>
   <div class="model">MPC 600 S</div>
-  <div class="ver">LA Version 2.1 &middot; for the Akai MPC Sample</div>
+  <div class="ver">LA Version 2.1A &middot; for the Akai MPC Sample</div>
   <div class="book">Operator&rsquo;s Manual</div>
   <div class="by">Copyright 1987&ndash;2027</div>
 </section>
@@ -106,7 +106,7 @@
 <p>It runs from the SD card. Nothing is flashed to the MPC Sample, and the original Akai software is left untouched: remove the card and the MPC Sample starts as it came.</p>
 
 <h2>Installing and Starting</h2>
-<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.1.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
+<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.1A.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
 <ol>
   <li>Unzip it. Copy the <span class="lcd">autorun</span> folder inside to the top level of an SD card (FAT32 or exFAT), its name and files unchanged.</li>
   <li>With the MPC Sample off, put the card in and turn it on. The MPC Sample starts as usual; a few seconds later the MPC 600 S takes over the screen. The title screen shows the version, then the main sequence page.</li>
@@ -135,7 +135,7 @@
 <table>
   <tr><th>Control</th><th>What it does</th></tr>
   <tr><td class="key">B1 B2 B3</td><td>The three soft keys under the display. Each page shows what they do on its top line, in angle brackets: <span class="lcd">&lt;Back&gt;</span>, <span class="lcd">&lt;Play&gt;</span> and so on.</td></tr>
-  <tr><td>The wheel</td><td>Changes the value under the cursor. Pushing the wheel (ENTER) moves the cursor to the next field; with <span class="key">SHIFT</span>, to the one before.</td></tr>
+  <tr><td>The wheel</td><td>Changes the value under the cursor. Pushing the wheel (ENTER) moves the cursor to the next field; with <span class="key">SHIFT</span>, to the one before. Turning it with <span class="key">SHIFT</span> held also moves the cursor: on to the next field, back to the one before. <strong>Wheel Turn</strong> (Additional Settings 3) swaps the two: the turn moves the cursor, <span class="key">SHIFT</span> + turn changes the value. Where SHIFT with the wheel has a job of its own (Sample: and Snd: step through the sounds no pad plays; Step Edit moves Now a tick), it keeps it with Wheel Turn VALUE.</td></tr>
   <tr><td class="key">&minus; &nbsp; +</td><td>Step the value under the cursor down or up by one. On some pages they do more (Step Edit uses them to step through the sequence).</td></tr>
   <tr><td class="key">K1 K2 K3</td><td>The knobs. Each page labels the fields they control with <span class="lcd">K1</span>, <span class="lcd">K2</span>, <span class="lcd">K3</span>.</td></tr>
   <tr><td>The slider</td><td>Moves the field the cursor is on, or a page&rsquo;s own slider value (the mixer&rsquo;s level, the wah pedal).</td></tr>
@@ -1373,7 +1373,7 @@
   <li><strong>Layout</strong>: DEFAULT or 2000XL, the look of every page (below).</li>
   <li><strong>Sequencer Res</strong>: MPC 3000, MPC60, MPC 2000 (all 96 PPQN) or SP12 (24 PPQN). See Chapter 4.</li>
   <li><strong>USB Audio Out</strong>: OFF (default) or ON. The master mix goes to a computer over USB (below).</li>
-  <li><strong>Start BPM</strong>: the tempo every sequence has at power-on (default 120.0; SHIFT with the wheel in tenths).</li>
+  <li><strong>Start BPM</strong>: the tempo every sequence has at power-on (default 120.0; <span class="key">&minus;</span> and <span class="key">+</span> in tenths).</li>
   <li><strong>Start Bars</strong>: the length of every sequence at power-on (default 2).</li>
   <li><strong>Start TC</strong>: Timing Correct at power-on (default 1/16 NOTE). Note Repeat starts at the same value (1/64 and 1/64T start it at 1/32 and 1/32T, OFF at 1/16).</li>
   <li><strong>Start Swing</strong>: swing at power-on (default 50%).</li>
@@ -1395,6 +1395,7 @@
   <tr><td>Knob Mode</td><td>How K1&ndash;K3 and the slider take over a value, on every page. <strong>CATCH</strong>: nothing moves until the knob reaches the value (or passes it), so nothing jumps. <strong>JUMP</strong>: the value goes to where the knob is at once. <strong>SCALE</strong>: the value moves from where it is, in step with the knob, faster or slower so that the two meet at the ends of the knob&rsquo;s travel.</td><td>CATCH</td></tr>
   <tr><td>Track Mute</td><td>When a track mute or solo is heard (the Track Mute page, the Track Mixer, UNMUTE ALL). <strong>AT ONCE</strong>: a muted track goes on playing its notes unheard, so a loop cut by a mute comes back where it is. <strong>NEXT NOTE</strong>: a mute lets the sound playing end, and an unmute waits for the track&rsquo;s next note. (On the Track Mixer, a mute cuts the sound at once either way.)</td><td>NEXT NOTE</td></tr>
   <tr><td>Outs to DAW</td><td>(Page 3) With USB Indiv Out on, the MPC 600 S tells the computer what is on each output over USB MIDI: one short message (SysEx), when anything changes and at each Start. LA DAW names its tracks and makes the pairs stereo from it; other programs ignore it (one recording SysEx from the MPC&rsquo;s port may keep it in a MIDI part). <strong>OFF</strong>: nothing extra is sent.</td><td>ON</td></tr>
+  <tr><td>Wheel Turn</td><td>(Page 3, under Jog Wheel) <strong>VALUE</strong> (to start): turning the wheel changes the value under the cursor, and turning it with <span class="key">SHIFT</span> held moves the cursor, as pushing the wheel does. <strong>FIELD</strong>: the other way: the turn moves the cursor, <span class="key">SHIFT</span> + turn changes the value. Saved with the settings.</td></tr>
 </table>
 {{shot:prefs2|Additional Settings, page 2: a Sample Rate being SET}}
 <p>These and everything else here are kept on the card and come back at the next power-on. A first install starts with red button lights, pad lights off, MPC 3000 timing, the MPC3000 Blue screen, 120 BPM, 2 bars and 1/16 Timing Correct, and records at 29.76 kHz and 12 bits in stereo.</p>
@@ -1403,7 +1404,7 @@
 <p><strong>Layout: 2000XL</strong> (Additional Settings) gives every page the look of the MPC2000XL&rsquo;s screen, at the MPC 600 S&rsquo;s size: the XL&rsquo;s letters, the key labels drawn as tabs, and dotted lines. With <strong>Screen: MPC2000</strong> it takes the XL&rsquo;s colour too. What the pages do stays the same; a few are laid out as on the XL. <strong>DEFAULT</strong> is the MPC 600 S&rsquo;s own look.</p>
 {{shot:prefs_layout|Additional Settings: Layout}}
 <ul>
-  <li><strong>Start-up</strong>: <span class="lcd">MPC 600 S Version 2.1</span> in the middle of the screen, nothing else.</li>
+  <li><strong>Start-up</strong>: <span class="lcd">MPC 600 S Version 2.1A</span> in the middle of the screen, nothing else.</li>
   <li><strong>The main page</strong>: the sequence and <span class="lcd">Now:</span> on top; under them tempo, time signature, Timing, Count, Loop and Bars; the track under the dotted line. <span class="key">B1</span>&ndash;<span class="key">B3</span> read TrMUTE, Tr &minus; and Tr + (the same keys as on DEFAULT), and the knobs are listed along the bottom: <span class="lcd">K1:Track K2:BPM K3:Pgm</span>. Pick another sequence while one plays and <span class="lcd">Next:</span> shows beside the counter, with its number and name, until it starts.</li>
   <li><strong>Track Mute</strong>: the XL&rsquo;s grid of track names, 16 at a time. A playing track sits on a bar; a muted one is plain; a track with nothing on it reads <span class="lcd">(Unused)</span>.</li>
   <li><strong>Save and Load</strong>: the XL&rsquo;s pictures. SAVE: the MPC, an arrow marked SAVE, and the card (marked SD). LOAD: the card, an arrow marked LOAD, and the MPC.</li>

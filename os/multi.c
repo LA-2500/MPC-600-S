@@ -653,8 +653,8 @@ void multi_frame(struct os *s, struct ui *u, const struct input *in) {
     page = s->multi_page;
     n = page_fields(s, page, f);
     if (s->multi_cursor >= n) s->multi_cursor = 0;
-    if (in->encoder_press) s->multi_cursor = (s->multi_cursor + (in->shift ? n - 1 : 1)) % n;
-    int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    s->multi_cursor = os_cursor_step(s, in, s->multi_cursor, n);
+    int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d && p->s) change(s, f[s->multi_cursor].kind, d);
     if (in->knob_moved[0] && page == MP_KG && p->kgs.n) // K1: the keygroup
         s->multi_kg = clampi(in->knob[0] * p->kgs.n / 128, 0, p->kgs.n - 1);

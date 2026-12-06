@@ -425,8 +425,8 @@ void s600_frame(struct os *s, struct ui *u, const struct input *in) {
     page = s->s600_page;
     n = field_count(page, pad);
     const struct s6field *fields = PAGES6[page];
-    if (in->encoder_press) s->s600_cursor = (s->s600_cursor + (in->shift ? n - 1 : 1)) % n;
-    else nudge_field(s, &fields[s->s600_cursor], in->encoder, in->shift);
+    if (os_wheel_moves(s, in)) s->s600_cursor = os_cursor_step(s, in, s->s600_cursor, n);
+    else nudge_field(s, &fields[s->s600_cursor], in->encoder, os_wheel_fine(s, in));
     if (!in->shift) nudge_field(s, &fields[s->s600_cursor], input_down(in, IN_PLUS) - input_down(in, IN_MINUS), 1);
     for (int k = 0; k < 3; k++) {
         if (!in->knob_moved[k]) continue;
@@ -537,8 +537,8 @@ void levels_frame(struct os *s, struct ui *u, const struct input *in) {
     }
     tune = s->levels_type == LEVELS_TUNE;
     n = tune ? 4 : 3;
-    if (in->encoder_press) s->cursor_levels = (s->cursor_levels + (in->shift ? n - 1 : 1)) % n;
-    int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    s->cursor_levels = os_cursor_step(s, in, s->cursor_levels, n);
+    int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d) {
         switch (LV_ORDER[tune][s->cursor_levels]) {
         case LV_TYPE: s->levels_type = d > 0 ? LEVELS_TUNE : LEVELS_VELOCITY; break;

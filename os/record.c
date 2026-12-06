@@ -807,8 +807,8 @@ static void autosampler_frame(struct os *s, struct ui *u, const struct input *in
             return;
         }
         if (input_down(in, IN_B3)) as_rec(s, u);
-        if (in->encoder_press) s->cursor_record = (s->cursor_record + (in->shift ? AF_FIELDS - 1 : 1)) % AF_FIELDS;
-        int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+        s->cursor_record = os_cursor_step(s, in, s->cursor_record, AF_FIELDS);
+        int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
         if (d) as_change(s, s->cursor_record % AF_FIELDS, d);
         if (in->fader_moved && s->cursor_record == AF_RATE) s->rec_set[6].rate = CLASSIC[in->fader * NCLASSIC / 128];
     } else if (s->as_state == AS_ARMED || s->as_state == AS_REC) {
@@ -1266,9 +1266,9 @@ static void looper_frame(struct os *s, struct ui *u, const struct input *in) {
         if (input_down(in, IN_B3)) looper_start(s, u);
         else if (input_down(in, IN_B2)) looper_delete(s, u); // <Del Take>
         if (s->cursor_record >= nf) s->cursor_record = 0;
-        if (in->encoder_press) s->cursor_record = (s->cursor_record + (in->shift ? nf - 1 : 1)) % nf;
+        s->cursor_record = os_cursor_step(s, in, s->cursor_record, nf);
         int kind = list[s->cursor_record];
-        int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+        int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
         if (d && s->lp_state == LP_IDLE) change(s, set, kind, d);
         if (in->fader_moved && kind == F_RATE) set->rate = CLASSIC[in->fader * NCLASSIC / 128];
     } else if (input_down(in, IN_B3)) {
@@ -1545,9 +1545,9 @@ void record_frame(struct os *s, struct ui *u, const struct input *in) {
         }
         int list[PAGE_FIELDS], nf = fields_of(s, s->record_page, list);
         if (s->cursor_record >= nf) s->cursor_record = 0;
-        if (in->encoder_press) s->cursor_record = (s->cursor_record + (in->shift ? nf - 1 : 1)) % nf;
+        s->cursor_record = os_cursor_step(s, in, s->cursor_record, nf);
         int kind = list[s->cursor_record];
-        int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+        int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
         if (d) change(s, set, kind, d);
         if (in->fader_moved && kind == F_RATE) // the slider jumps between the classic rates
             set->rate = CLASSIC[in->fader * NCLASSIC / 128];

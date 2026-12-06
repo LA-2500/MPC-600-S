@@ -511,18 +511,18 @@ static void ts_frame(struct os *s, struct ui *u, const struct input *in) {
         s->warp_dirty = 1;
     }
     if (s->warp_cursor >= fields) s->warp_cursor = 0;
-    if (in->encoder_press) s->warp_cursor = (s->warp_cursor + (in->shift ? fields - 1 : 1)) % fields;
-    int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    s->warp_cursor = os_cursor_step(s, in, s->warp_cursor, fields);
+    int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d) {
-        long step = in->shift || frames < 500 ? 1 : frames / 500; // Shift: a sample at a time
+        long step = os_wheel_fine(s, in) || frames < 500 ? 1 : frames / 500; // Shift: a sample at a time
         switch (s->warp_cursor) {
         case TS_START: s->ts_start = s->ts_start + d * step < 0 ? 0 : s->ts_start + d * step >= s->ts_end ? s->ts_end - 1 : s->ts_start + d * step; break;
         case TS_END: s->ts_end = s->ts_end + d * step > frames ? frames : s->ts_end + d * step <= s->ts_start ? s->ts_start + 1 : s->ts_end + d * step; break;
-        case TS_FACTOR: s->ts_factor = clampi(s->ts_factor + d * (in->shift ? 10 : 1), 25, 2000); break;
+        case TS_FACTOR: s->ts_factor = clampi(s->ts_factor + d * (os_wheel_fine(s, in) ? 10 : 1), 25, 2000); break;
         case TS_MODE: s->ts_mode = d > 0; break;
         case TS_A:
             if (intell) s->ts_qual = clampi(s->ts_qual + d, 0, 99);
-            else s->ts_cycle = clampi(s->ts_cycle + d * (in->shift ? 10 : 1), 16, 16384);
+            else s->ts_cycle = clampi(s->ts_cycle + d * (os_wheel_fine(s, in) ? 10 : 1), 16, 16384);
             break;
         case TS_B: s->ts_width = clampi(s->ts_width + d, 0, 99); break;
         }
@@ -612,8 +612,8 @@ void warp_frame(struct os *s, struct ui *u, const struct input *in) {
             double secs = sample_seconds(s), own = secs > 0 ? s->warp_bars * 4 * 60.0 / secs : 0;
             if (own > 0) s->warp_pct = clampi((int)lround(own / seq_bpm(s) * 100), 25, 400), s->warp_dirty = 1;
         }
-        if (in->encoder_press) s->warp_cursor = (s->warp_cursor + (in->shift ? W_FIELDS - 1 : 1)) % W_FIELDS;
-        int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+        s->warp_cursor = os_cursor_step(s, in, s->warp_cursor, W_FIELDS);
+        int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
         if (d) {
             switch (s->warp_cursor) {
             case W_LEN: s->warp_pct = clampi(s->warp_pct + d, 25, 400); break;
