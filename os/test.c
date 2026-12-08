@@ -467,6 +467,18 @@ static void tap(int button) {
     frame(&in);
 }
 
+// LOAD, opened in MPC600S/sub: one browser for every type.
+static void load_from(const char *sub) {
+    snprintf(os.disk_load_at, sizeof os.disk_load_at, "%s/%s", os.data_dir, sub);
+    disk_open(&os, DISK_LOAD, DISK_PROJECT);
+}
+
+static int file_at(const char *name) { // the entry of that name in the list, or -1
+    for (int i = 0; i < os.disk_nfiles; i++)
+        if (!strcmp(os.disk_files[i], name)) return i;
+    return -1;
+}
+
 static int count_note(const struct seq_track *k, int note) {
     int c = 0;
     for (int i = 0; i < k->count; i++) c += k->notes[i].note == note;
@@ -3036,6 +3048,36 @@ static void midi_push(int a, int b, int c) {
     midi_qn++;
 }
 
+// Fader CC (CC Map): a CC on MIDI IN moves the slider, here the mixer's level; OFF, nothing.
+static void test_midi_fader(void) {
+    seq_fresh();
+    int keep_mode = os.knob_mode;
+    os.knob_mode = KNOB_JUMP;
+    midi_cc_defaults(&os.midi);
+    CHECK(os.midi.fader_cc == 0); // CC 0 to start
+    seq_mixer_open(&os);
+    os.mixer_track = 0, os.bank = 0;
+    os.midi_in_read = fake_midi_read;
+    midi_qn = midi_qat = 0;
+    midi_push(0xb0, 0, 127);
+    struct input idle = blank();
+    frame(&idle);
+    struct seq_track *k = &os.seq.sequence[os.seq.current].track[0];
+    CHECK(k->level == 100);
+    midi_qn = midi_qat = 0;
+    midi_push(0xb0, 0, 0);
+    frame(&idle);
+    CHECK(k->level == 0);
+    os.midi.fader_cc = -1; // OFF
+    midi_qn = midi_qat = 0;
+    midi_push(0xb0, 0, 127);
+    frame(&idle);
+    CHECK(k->level == 0);
+    midi_cc_defaults(&os.midi);
+    os.midi_in_read = 0, os.knob_mode = keep_mode, os.screen = OS_MAIN;
+    k->level = 100;
+}
+
 // MIDI IN on an S600 track plays the selected pad from note 60, and records the tuning.
 static void test_midi_in_s600(void) {
     seq_fresh();
@@ -3401,10 +3443,9 @@ static void test_snd_and_name_erase(void) {
     free(y ? y->data : 0), free(y);
     // LOAD onto pad 2: its trim, loop and tune with it
     os.selected = 1;
-    disk_open(&os, DISK_LOAD, DISK_SND);
-    CHECK(os.disk_nfiles >= 1);
-    for (int i = 0; i < os.disk_nfiles; i++)
-        if (strcmp(os.disk_files[i], "BASS1") == 0) os.disk_file = i;
+    load_from("samples");
+    os.disk_file = file_at("BASS1.snd");
+    CHECK(os.disk_file >= 0 && os.disk_ftype[os.disk_file] == DISK_SND); // known by its extension
     os.disk_page = 1; // the folder's items
     tap(IN_B3), frame(&idle); // <Load>
     const struct os_pad *q = &os.pads[1];
@@ -4629,20 +4670,20 @@ static void test_multi(const char *shot_dir) {
     char pp[700];
     snprintf(pp, sizeof pp, "%s/programs/PNO", dir);
     CHECK(disk_program_save(&os, 0, pp) == 0);
-    disk_open(&os, DISK_LOAD, DISK_PROGRAM);
-    int at_pno = -1;
-    for (int i = 0; i < os.disk_nfiles; i++)
-        if (!strcmp(os.disk_files[i], "PNO")) at_pno = i;
-    CHECK(at_pno >= 0);
-    os.disk_file = at_pno, os.disk_which = 3, os.disk_page = 1; // on the files page
+    load_from("programs");
+    int at_pno = file_at("PNO");
+    CHECK(at_pno >= 0 && os.disk_ftype[at_pno] == DISK_PROGRAM && !os.disk_isdir[at_pno]); // a saved program's folder: one item
+    os.disk_file = at_pno, os.disk_page = 1; // on the files page
     tap(IN_B3); // <Load>
-    CHECK(os.disk_ask == 'P');
+    CHECK(os.disk_ask == 'P' && os.disk_type == DISK_PROGRAM);
+    os.disk_which = 3;
     frame(&idle);
     if (shot_dir) write_shot(shot_dir, "disk_load_program");
     tap(IN_B1); // <Cancel>
     frame(&idle);
     CHECK(os.disk_ask == 0 && !os_program_sounds(&os, 3));
     tap(IN_B3);
+    os.disk_which = 3;
     struct input wh = blank();
     wh.encoder = 2; // the wheel: into Program 06 instead
     frame(&wh);
@@ -5580,7 +5621,11 @@ static void test_track_eq(const char *shot_dir) {
         os.screen = was;
     }
 
-    tap(IN_B3); // <EQ>: its page
+    { // Shift + B3 <EQ>: its page (B3 alone is <FX>)
+        struct input sh = blank();
+        sh.down = sh.held = (1u << IN_B3) | (1u << IN_SHIFT), sh.shift = 1;
+        frame(&sh);
+    }
     CHECK(os.screen == OS_EQ && os.cursor_eq == 0);
     in = blank();
     in.encoder = 1; // Type: 4000 E, the gains kept, +16 brought to its +15
@@ -7584,23 +7629,63 @@ static void test_seq_files(const char *shot_dir) {
                                q2, top, top, dir, top), cmd0)) == 0);
         snprintf(q2, sizeof q2, "%s/MPC600S", top);
         os.data_dir = q2;
-        disk_open(&os, DISK_LOAD, DISK_MPCPRJ);
+        snprintf(os.disk_load_at, sizeof os.disk_load_at, "%s", top); // the top of the card
+        disk_open(&os, DISK_LOAD, DISK_PROJECT);
         CHECK(os.disk_nfiles == 2 && !strcmp(os.disk_files[0], "MPC BEAT") && !strcmp(os.disk_files[1], "MPC600S"));
-        os.disk_page = 1; // the files
+        os.disk_file = 0, os.disk_page = 1; // the files
         struct input in = blank();
         in.down = in.held = 1u << IN_B3; // <Open>
         frame(&in);
-        CHECK(os.disk_isdir[0] == 2 && !strcmp(os.disk_files[os.disk_file], "Project01") && !os.disk_isdir[os.disk_file]);
-        os.screen = OS_MAIN; // opened again, and on another type and back: still in that folder
-        disk_open(&os, DISK_LOAD, DISK_MPCPRJ);
-        CHECK(os.disk_isdir[0] == 2 && !strcmp(os.disk_files[os.disk_file], "Project01"));
-        os.disk_cursor = 1; // Type
-        in = blank();
-        in.encoder = -1;
-        frame(&in);
-        in.encoder = 1;
-        frame(&in);
-        CHECK(os.disk_type == DISK_MPCPRJ && !strcmp(os.disk_files[os.disk_file], "Project01"));
+        { // every file, each known as what it is: no type chosen
+            int prj = file_at("Project01.PRJ"), pgm = file_at("TESTPGM.PGM"), all = file_at("ALL_SEQS.ALL"), seq = file_at("MY BEAT.SEQ"),
+                wav = file_at("KICK.wav");
+            CHECK(os.disk_isdir[0] == 2 && prj > 0 && !os.disk_isdir[prj] && os.disk_ftype[prj] == DISK_MPCPRJ);
+            CHECK(pgm > 0 && os.disk_ftype[pgm] == DISK_MPCPGM && all > 0 && os.disk_ftype[all] == DISK_MPC);
+            CHECK(seq > 0 && os.disk_ftype[seq] == DISK_MPC && wav > 0 && os.disk_ftype[wav] == DISK_SAMPLE);
+        }
+        { // Type is still there to narrow the list: MPC 2500 PROGRAM shows only the .PGM; turned back to ALL FILES, everything
+            os.disk_typed = 1;
+            disk_open(&os, DISK_LOAD, DISK_MPCPGM);
+            CHECK(os.disk_nfiles == 2 && !strcmp(os.disk_files[1], "TESTPGM"));
+            os.disk_page = 0, os.disk_cursor = 1; // Type
+            in = blank();
+            in.encoder = -DISK_MPCPGM - 1; // past the first type: ALL FILES
+            frame(&in);
+            CHECK(!os.disk_typed && file_at("TESTPGM.PGM") > 0 && file_at("KICK.wav") > 0);
+        }
+        os.screen = OS_MAIN; // opened again: still in that folder
+        disk_open(&os, DISK_LOAD, DISK_PROJECT);
+        CHECK(os.disk_isdir[0] == 2 && file_at("Project01.PRJ") > 0);
+        { // a file the MPC does not read: listed, and said so when loaded
+            char junk[900];
+            snprintf(junk, sizeof junk, "%s/MPC BEAT/NOTES.doc", top);
+            FILE *f = fopen(junk, "w");
+            CHECK(f != 0);
+            if (f) fputs("not a sound", f), fclose(f);
+            disk_open(&os, DISK_LOAD, DISK_PROJECT);
+            int j = file_at("NOTES.doc");
+            CHECK(j > 0 && os.disk_ftype[j] < 0 && !os.disk_isdir[j]);
+            if (shot_dir) { // for the manual: the first page, then the list
+                in = blank();
+                frame(&in);
+                write_shot(shot_dir, "disk_load_all_page");
+                os.disk_file = file_at("Project01.PRJ"), os.disk_page = 1;
+                frame(&in);
+                write_shot(shot_dir, "disk_load_all");
+            }
+            os.disk_file = j, os.disk_page = 1;
+            in = blank();
+            in.down = in.held = 1u << IN_B3; // <Load>
+            frame(&in);
+            CHECK(os.disk_ask == 'U' && os.disk_pending == 0);
+            in = blank();
+            frame(&in);
+            if (shot_dir) write_shot(shot_dir, "disk_load_unknown");
+            in.down = in.held = 1u << IN_B3; // <OK>: back on the list
+            frame(&in);
+            CHECK(os.disk_ask == 0 && os.disk_page == 1);
+            remove(junk);
+        }
         os.disk_file = 0, os.disk_page = 1; // the files, onto ..
         in = blank();
         in.down = in.held = 1u << IN_B1; // <Back>: up a folder
@@ -7616,8 +7701,8 @@ static void test_seq_files(const char *shot_dir) {
         in = blank();
         in.down = in.held = 1u << IN_B3;
         frame(&in);
-        CHECK(os.disk_nfiles == 1 && os.disk_isdir[0] == 2); // only ..
-        os.screen = OS_MAIN, os.data_dir = 0;
+        CHECK(os.disk_nfiles == 2 && os.disk_isdir[0] == 2 && !strcmp(os.disk_files[1], "MINE") && os.disk_ftype[1] == DISK_PROJECT); // the MPC 600 S's own project
+        os.screen = OS_MAIN, os.data_dir = 0, os.disk_load_at[0] = 0;
         snprintf(cmd0, sizeof cmd0, "rm -rf %s", top);
         CHECK(system(cmd0) == 0);
     }
@@ -8192,12 +8277,21 @@ static void test_fx_modes(const char *shot_dir) {
     in.encoder = 1;
     frame(&in);
     CHECK(os.infx_mode == FXM_TRACK && atomic_load(&c->type[1]) == FX_PLATE && os.seq.sequence[0].track[0].send[1] == 100);
-    // The FX Sends page: Shift + B3 on the mixer.
+    // - and + step the mixer's track, on across the banks.
+    seq_mixer_open(&os);
+    os.mixer_track = 15, os.bank = 0;
+    tap(IN_PLUS);
+    CHECK(os.mixer_track == 16 && os.bank == 1);
+    tap(IN_MINUS), tap(IN_MINUS);
+    CHECK(os.mixer_track == 14 && os.bank == 0);
+    for (int i = 0; i < 20; i++) tap(IN_MINUS);
+    CHECK(os.mixer_track == 0 && os.bank == 0);
+    // The FX Sends page: B3 <FX> on the mixer.
     seq_mixer_open(&os);
     in = blank();
     frame(&in);
     in = blank();
-    in.down = in.held = (1u << IN_B3) | (1u << IN_SHIFT), in.shift = 1;
+    in.down = in.held = 1u << IN_B3;
     frame(&in);
     CHECK(os.screen == OS_SENDS);
     os.sends_fx = 2;
@@ -8704,22 +8798,24 @@ static void test_disk_folders(const char *shot_dir) {
     }
     // LOAD: the folder, into it, the pattern into USER 6, and back up.
     seq_arp_steps_clear(&sq->arp_user[5]);
-    disk_open(&os, DISK_LOAD, DISK_ARP);
+    load_from("arp");
     CHECK(os.disk_nfiles == 2 && os.disk_isdir[0] == 2 && os.disk_isdir[1] == 1 && strcmp(os.disk_files[1], "BEATS") == 0);
     os.disk_file = 1, os.disk_page = 1;
     tap(IN_B3); // <Open>
     at = strlen(os.disk_at);
     CHECK(at > 6 && strcmp(os.disk_at + at - 6, "/BEATS") == 0 && os.disk_nfiles == 2 && os.disk_isdir[0] == 2 &&
-          strcmp(os.disk_files[1], "LINE1") == 0);
+          strcmp(os.disk_files[1], "LINE1.arp") == 0 && os.disk_ftype[1] == DISK_ARP);
     os.disk_file = 1, os.disk_which = 5;
-    tap(IN_B3); // <Load>
+    tap(IN_B3); // <Load>: into which USER pattern, asked
+    CHECK(os.disk_ask == 'P' && os.disk_which == 5);
+    tap(IN_B3); // <Yes>
     frame(&idle);
     CHECK(memcmp(&sq->arp_user[5], &sq->arp_user[2], sizeof sq->arp_user[2]) == 0);
     os.disk_file = 0;
     tap(IN_B3); // .. : back up, to arp
     CHECK(strcmp(os.disk_files[1], "BEATS") == 0 && os.disk_file == 1); // on the folder just left
     tap(IN_B3); // into BEATS again: on LINE1, where the list was
-    CHECK(strcmp(os.disk_files[os.disk_file], "LINE1") == 0);
+    CHECK(strcmp(os.disk_files[os.disk_file], "LINE1.arp") == 0);
     tap(IN_B1); // <Back> up again
     for (int up = 0; up < 2; up++) os.disk_file = 0, tap(IN_B3); // up to MPC600S, then the card: no .. there
     char root[700];
@@ -8740,12 +8836,10 @@ static void test_disk_folders(const char *shot_dir) {
     }
     // The S600 waveforms: written to MPC600S/s600 at power-on; LOAD's S600 OSC opens there.
     disk_install_waves(&os);
-    disk_open(&os, DISK_LOAD, DISK_WAVE);
+    load_from("s600");
     {
-        int sine = -1;
-        for (int i = 0; i < os.disk_nfiles; i++)
-            if (strcmp(os.disk_files[i], "SINE") == 0) sine = i;
-        CHECK(sine >= 0 && os.disk_nfiles == 5); // .. and the four waves
+        int sine = file_at("SINE.wav");
+        CHECK(sine >= 0 && os.disk_nfiles == 5 && os.disk_ftype[sine] == DISK_WAVE); // .. and the four waves; in s600: S600 OSC
         os.disk_file = sine, os.selected = 7, os.disk_page = 1;
         tap(IN_B3); // <Load>
         frame(&idle);
@@ -9823,7 +9917,7 @@ static void test_disk(const char *shot_dir) {
     snprintf(p, sizeof p, "%s/samples/Snare.wav", dir);
     CHECK(file_exists(p));
     // LOAD: the list, rename, delete (asked first).
-    disk_open(&os, DISK_LOAD, DISK_PROJECT);
+    load_from("projects");
     in = blank();
     frame(&in);
     if (shot_dir) write_shot(shot_dir, "disk_load");
@@ -11187,6 +11281,7 @@ int main(int argc, char **argv) {
     test_s600_layers(argc > 1 ? argv[1] : 0);
     test_levels(argc > 1 ? argv[1] : 0);
     test_midi_in_s600();
+    test_midi_fader();
     test_midi_settings(argc > 1 ? argv[1] : 0);
     test_note_repeat();
     test_onsets();

@@ -92,6 +92,7 @@ struct midi_settings {
     int mixer_cc;        // the mixer answers MIDI CC
     int cc_target;       // CCT_*: channels 1-16 are the bank's strips, or all on Base Chn for the selected one
     int cc[MCC_COUNT];   // the CC each mixer control answers to, or -1 for none
+    int fader_cc;        // the CC that moves the slider from MIDI IN, as if moved by hand (on any page), or -1 for none
     int foot_chn;        // the footswitch's channel: 0 ANY, else 1..16
     int foot_cc;         // its CC (64, the sustain pedal, to start)
     int foot_pol;        // FPOL_*
@@ -413,6 +414,7 @@ struct os {
     int nmemory;
     int repeat_pad[16]; // pads held while Note Repeat plays them
     int fader_last, fader_caught;
+    int ext_fader;       // the slider's position from MIDI IN (Fader CC) + 1, for the next frame; 0 none
     int do_op;           // the Trim page's selected <Do> action
     int cursor_loop;     // the Loop screen's field: 0 Loop on/off, 1 Loop St, 2 Loop End, 3 Do
     int loop_op;         // the Loop screen's selected <Do> action
@@ -477,6 +479,7 @@ struct os {
     // Save/Load (Shift + Pad 16).
     const char *data_dir;         // MPC600S on the card, or NULL (tests point it at a folder)
     int disk_mode, disk_type, disk_which, disk_cursor, disk_return, disk_pos, disk_file, disk_nfiles;
+    int disk_typed; // LOAD: 0 Type ALL FILES (to start: every file, each loaded as what it is), 1 only disk_type's
     int disk_used;                // opened since power-on: it opens again on the mode and type last used
     int disk_clear;               // LOAD: Clear all first (asked each time; stays set until changed back)
     int disk_xpm_layers;          // LOAD MPC XPM PROGRAM's Layers: XPM_LOUDEST, a layer's number 1-8, XPM_MIX
@@ -487,8 +490,9 @@ struct os {
     char disk_name[40];
     struct disk_job *disk_job;    // an export running in the background, or NULL
     struct seq_import *imp;       // a MIDI or MPC file read, its tracks being chosen; or NULL
-    char disk_files[DISK_FILES_MAX][40];
+    char disk_files[DISK_FILES_MAX][64];
     unsigned char disk_isdir[DISK_FILES_MAX]; // each entry: 0 a saved item, 1 a folder, 2 ".." (up a folder)
+    signed char disk_ftype[DISK_FILES_MAX];   // LOAD: what each entry loads as (a DISK_ type), -1 not one the MPC reads
     char disk_load_at[512]; // the folder last loaded from (or browsed to, loading): every type's loads open there
     char disk_at[512];    // the folder browsed to, anywhere on the card; "" for the type's own: where saves go and loads come from
     int disk_newdir;      // naming a new folder (the name field holds its name)

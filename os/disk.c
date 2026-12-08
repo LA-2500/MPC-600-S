@@ -188,8 +188,14 @@ static int which_all(const struct os *s) { // saving all of them: Which past the
     return s->disk_mode == DISK_SAVE && is_xl(s->disk_type) && s->disk_which == (s->disk_type == DISK_XLPGM ? OS_PROGRAMS : SEQ_COUNT);
 }
 
+// LOAD with Type ALL FILES: one browser for every type.
+static int all_files(const struct os *s) {
+    return s->disk_mode == DISK_LOAD && !s->disk_typed;
+}
+
 static void type_dir(const struct os *s, int type, char *b, size_t n) {
-    if (s->disk_at[0] && type != DISK_AUTOLOAD) snprintf(b, n, "%s", s->disk_at);
+    if (all_files(s)) snprintf(b, n, "%s", s->disk_at[0] ? s->disk_at : s->data_dir); // one browser for every type
+    else if (s->disk_at[0] && type != DISK_AUTOLOAD) snprintf(b, n, "%s", s->disk_at);
     else if (is_mpc(type)) snprintf(b, n, "%s/..", s->data_dir); // the top of the card, where an MPC's folders are copied
     else snprintf(b, n, "%s/%s", s->data_dir, DIRS[type]);
 }
@@ -1310,6 +1316,7 @@ static int clear_ok(int t) { // a load that adds to what is in memory: Clear all
 static int field_shown(const struct os *s, int f) {
     int t = s->disk_type, m = s->disk_mode;
     if (m == DISK_USB) return f == DF_MODE; // USB DATA MODE: nothing else to set
+    if (all_files(s)) return s->disk_renaming ? f == DF_MODE || f == DF_NAME : f == DF_MODE || f == DF_TYPE || f == DF_CLEAR || f == DF_XPML;
     switch (f) {
     case DF_WHICH: return is_prog(t) || is_sound(t) || t == DISK_ARP || m == DISK_EXPORT || is_seqtype(t);
     case DF_SNDFMT: return m == DISK_SAVE && t == DISK_SND && !s->disk_renaming && !s->disk_newdir;
@@ -1322,11 +1329,141 @@ static int field_shown(const struct os *s, int f) {
     }
 }
 
+// ---- LOAD: one browser for every type ----
+// Each entry's type is worked out from its name, and from its first bytes where two machines
+// share an extension (an MPC 2500's .PGM and .ALL against the 2000XL's).
+static int head_is(const char *path, long at, const char *sig, size_t len) {
+    unsigned char b[32];
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    int ok = len <= sizeof b && fseek(f, at, SEEK_SET) == 0 && fread(b, 1, len, f) == len && memcmp(b, sig, len) == 0;
+    fclose(f);
+    return ok;
+}
+
+static int settings_file(const char *path) { // a .txt the MPC saved its settings in
+    static const char *const KEYS[] = {"sample_home=", "midi=", "pad_notes=", "input_mic=", "input_fx=", "prefs=", "arp_user="};
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char line[256];
+    int yes = 0;
+    for (int i = 0; i < 64 && !yes && fgets(line, sizeof line, f); i++)
+        for (size_t k = 0; k < sizeof KEYS / sizeof KEYS[0] && !yes; k++) yes = strncmp(line, KEYS[k], strlen(KEYS[k])) == 0;
+    fclose(f);
+    return yes;
+}
+
+static int xl_folder(const char *dir) { // a 2000XL project: an .APS, or the 2000XL's .ALL
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    int yes = 0;
+    while (d && !yes && (e = readdir(d))) {
+        char p[900];
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        yes = ends_ci(e->d_name, ".aps") || (ends_ci(e->d_name, ".all") && head_is(p, 0, "MPC2KXL ALL", 11));
+    }
+    if (d) closedir(d);
+    return yes;
+}
+
+// What a file loads as, or -1: not a file the MPC reads.
+static int file_type(const struct os *s, const char *dir, const char *name, const char *path) {
+    if (ends_ci(name, ".wav")) { // in MPC600S/s600: an S600 waveform, its loop on
+        char w[700], a[700], b[700];
+        snprintf(w, sizeof w, "%s/s600", s->data_dir);
+        clean_path(w, a, sizeof a), clean_path(dir, b, sizeof b);
+        return strcmp(a, b) == 0 ? DISK_WAVE : DISK_SAMPLE;
+    }
+    if (ends_ci(name, ".snd")) return DISK_SND;
+    if (ends_ci(name, ".xpm")) return DISK_XPM;
+    if (ends_ci(name, ".sq6")) return DISK_SEQFILE;
+    if (ends_ci(name, ".mid") || ends_ci(name, ".midi")) return DISK_MIDI;
+    if (ends_ci(name, ".fxc")) return head_is(path, 0, "mpc600s fx chain", 16) ? DISK_FX : -1;
+    if (ends_ci(name, ".tfx")) return head_is(path, 0, "mpc600s fx chain", 16) ? DISK_TRACKFX : -1;
+    if (ends_ci(name, ".arp")) return head_is(path, 0, "M6A1", 4) ? DISK_ARP : -1;
+    if (ends_ci(name, ".txt")) return settings_file(path) ? DISK_SETTINGS : -1;
+    if (ends_ci(name, ".prj")) return DISK_MPCPRJ;
+    if (ends_ci(name, ".seq")) return head_is(path, 4, "MPC1000 SEQ", 11) ? DISK_MPC : -1;
+    if (ends_ci(name, ".all")) return head_is(path, 4, "MPC1000 ALL", 11) ? DISK_MPC : head_is(path, 0, "MPC2KXL ALL", 11) ? DISK_XLSEQ : -1;
+    if (ends_ci(name, ".pgm")) return head_is(path, 4, "MPC1000 PGM", 11) ? DISK_MPCPGM : head_is(path, 0, "\x07\x04", 2) ? DISK_XLPGM : -1;
+    if (ends_ci(name, ".aps")) return DISK_XLPGM;
+    return -1;
+}
+
+// Folders first, then items; each A to Z.
+static void sort_list(struct os *s, int top) {
+    for (int i = top + 1; i < s->disk_nfiles; i++)
+        for (int j = i; j > top; j--) {
+            int a = s->disk_isdir[j - 1], b = s->disk_isdir[j];
+            if (a > b || (a == b && strcmp(s->disk_files[j - 1], s->disk_files[j]) <= 0)) break;
+            char tmp[sizeof s->disk_files[0]];
+            memcpy(tmp, s->disk_files[j], sizeof tmp);
+            memcpy(s->disk_files[j], s->disk_files[j - 1], sizeof tmp);
+            memcpy(s->disk_files[j - 1], tmp, sizeof tmp);
+            s->disk_isdir[j - 1] = (unsigned char)b, s->disk_isdir[j] = (unsigned char)a;
+            signed char ft = s->disk_ftype[j];
+            s->disk_ftype[j] = s->disk_ftype[j - 1], s->disk_ftype[j - 1] = ft;
+        }
+}
+
+// Everything in the folder, named in full: ".." (not at the top of the card), the folders, then
+// every file, each with what it loads as. A saved project or program (a folder holding
+// project.bin or program.bin) is one item.
+static void list_all(struct os *s) {
+    char dir[700], here[700], root[700];
+    type_dir(s, s->disk_type, dir, sizeof dir);
+    clean_path(dir, here, sizeof here);
+    card_root(s, root, sizeof root);
+    if (strcmp(here, root) != 0) snprintf(s->disk_files[0], sizeof s->disk_files[0], ".."), s->disk_isdir[0] = 2, s->disk_ftype[0] = -1, s->disk_nfiles = 1;
+    int top = s->disk_nfiles;
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) && s->disk_nfiles < DISK_FILES_MAX) {
+        if (e->d_name[0] == '.' || strlen(e->d_name) >= sizeof s->disk_files[0]) continue; // hidden (a Mac's ._ files), or too long a name
+        char sub[800], m[900];
+        struct stat st;
+        snprintf(sub, sizeof sub, "%s/%s", dir, e->d_name);
+        if (stat(sub, &st) != 0) continue;
+        int k = s->disk_nfiles, type = -1, folder = 0;
+        if (S_ISDIR(st.st_mode)) {
+            snprintf(m, sizeof m, "%s/project.bin", sub);
+            if (access(m, F_OK) == 0) type = DISK_PROJECT;
+            snprintf(m, sizeof m, "%s/program.bin", sub);
+            if (type < 0 && access(m, F_OK) == 0) type = DISK_PROGRAM;
+            if (type < 0) folder = 1, type = xl_folder(sub) ? DISK_XLPRJ : -1; // a folder; a 2000XL's loads whole too
+        } else if (S_ISREG(st.st_mode)) {
+            type = file_type(s, dir, e->d_name, sub);
+        } else {
+            continue;
+        }
+        snprintf(s->disk_files[k], sizeof s->disk_files[0], "%s", e->d_name);
+        s->disk_isdir[k] = (unsigned char)folder, s->disk_ftype[k] = (signed char)type;
+        s->disk_nfiles++;
+    }
+    closedir(d);
+    sort_list(s, top);
+    s->disk_file = clampi(s->disk_file, 0, s->disk_nfiles > 0 ? s->disk_nfiles - 1 : 0);
+    if (s->disk_file == 0 && top == 1 && s->disk_nfiles > 1) s->disk_file = 1; // the first thing here, not ..
+}
+
+// A file's name without its extension (a saved project's or program's folder: as it is).
+static void base_name(const struct os *s, int i, char *out, size_t n) {
+    snprintf(out, n, "%s", s->disk_files[i]);
+    int t = s->disk_ftype[i];
+    char *dot = strrchr(out, '.');
+    if (dot && dot != out && t != DISK_PROJECT && t != DISK_PROGRAM && !s->disk_isdir[i]) *dot = 0;
+}
+
 // What is in the folder: ".." when inside one of your folders, your folders, then the saved
 // items of the type (folders holding a project or program, or files by extension), A to Z.
 static void list_files(struct os *s) {
     s->disk_nfiles = 0;
     if (!s->data_dir) return;
+    if (all_files(s)) {
+        list_all(s);
+        return;
+    }
     if (s->disk_type == DISK_AUTOLOAD) {
         char p[700];
         snprintf(p, sizeof p, "%s/autoload/project.bin", s->data_dir);
@@ -1376,19 +1513,11 @@ static void list_files(struct os *s) {
             item = 1;
         }
         snprintf(s->disk_files[s->disk_nfiles], sizeof s->disk_files[0], "%.*s", (int)(len - el), e->d_name);
+        s->disk_ftype[s->disk_nfiles] = (signed char)(item ? s->disk_type : -1);
         s->disk_isdir[s->disk_nfiles++] = item ? 0 : 1;
     }
     closedir(d);
-    for (int i = top + 1; i < s->disk_nfiles; i++) // folders first, then items; each A to Z
-        for (int j = i; j > top; j--) {
-            int a = s->disk_isdir[j - 1], b = s->disk_isdir[j];
-            if (a > b || (a == b && strcmp(s->disk_files[j - 1], s->disk_files[j]) <= 0)) break;
-            char tmp[sizeof s->disk_files[0]];
-            memcpy(tmp, s->disk_files[j], sizeof tmp);
-            memcpy(s->disk_files[j], s->disk_files[j - 1], sizeof tmp);
-            memcpy(s->disk_files[j - 1], tmp, sizeof tmp);
-            s->disk_isdir[j - 1] = (unsigned char)b, s->disk_isdir[j] = (unsigned char)a;
-        }
+    sort_list(s, top);
     s->disk_file = clampi(s->disk_file, 0, s->disk_nfiles > 0 ? s->disk_nfiles - 1 : 0);
     if (s->disk_file == 0 && top == 1 && s->disk_nfiles > 1) s->disk_file = 1; // the first thing here, not ..
 }
@@ -1441,8 +1570,9 @@ static void open_folder(struct os *s, int i) {
         snprintf(s->disk_at, sizeof s->disk_at, "%.400s/%s", here, s->disk_files[i]);
     }
     s->disk_file = 0;
-    snprintf(s->disk_last[s->disk_type], sizeof s->disk_last[0], "%s", s->disk_at); // kept for next time
-    if (s->disk_mode == DISK_LOAD && shares_folder(s->disk_type)) snprintf(s->disk_load_at, sizeof s->disk_load_at, "%s", s->disk_at); // and for every load
+    if (!all_files(s)) snprintf(s->disk_last[s->disk_type], sizeof s->disk_last[0], "%s", s->disk_at); // kept for next time
+    if (s->disk_mode == DISK_LOAD && (all_files(s) || shares_folder(s->disk_type)))
+        snprintf(s->disk_load_at, sizeof s->disk_load_at, "%s", s->disk_at); // and for every load
     list_files(s);
     char now[700];
     type_dir(s, s->disk_type, dir, sizeof dir);
@@ -1454,7 +1584,25 @@ static void open_folder(struct os *s, int i) {
 }
 
 // The type's folder as last used (if it is still there), and the item last loaded or saved in it.
+static char load_last[64]; // LOAD: the file last loaded, to start on
+
 static void restore_folder(struct os *s) {
+    if (all_files(s)) { // the folder last loaded from or browsed to, for every type
+        struct stat st;
+        const char *at = s->disk_load_at;
+        if (at[0] && stat(at, &st) == 0 && S_ISDIR(st.st_mode)) snprintf(s->disk_at, sizeof s->disk_at, "%s", at);
+        else s->disk_at[0] = 0;
+        s->disk_file = 0;
+        list_files(s);
+        char dir[700], here[700];
+        type_dir(s, s->disk_type, dir, sizeof dir);
+        clean_path(dir, here, sizeof here);
+        int kept = disk_kept_file(here);
+        if (kept >= 0 && kept < s->disk_nfiles) s->disk_file = kept;
+        for (int i = 0; i < s->disk_nfiles; i++)
+            if (s->disk_isdir[i] != 2 && !strcmp(s->disk_files[i], load_last)) s->disk_file = i;
+        return;
+    }
     const char *at = s->disk_last[s->disk_type];
     if (s->disk_mode == DISK_LOAD && shares_folder(s->disk_type) && s->disk_load_at[0]) at = s->disk_load_at; // where you just were
     struct stat st;
@@ -1646,15 +1794,20 @@ static void perform(struct os *s, struct ui *u, int action) {
         snprintf(msg, sizeof msg, rc == 0 ? "Saved: %.16s" : "Could not save %.10s", t == DISK_AUTOLOAD ? "AUTOLOAD" : name);
         if (rc == 0 && t != DISK_AUTOLOAD) snprintf(s->disk_last_saved[t], sizeof s->disk_last_saved[0], "%s", name);
     } else if (action == 'L') { // load
-        const char *file = s->disk_files[s->disk_file];
-        snprintf(s->disk_last_item[t], sizeof s->disk_last_item[0], "%s", file);
-        snprintf(s->disk_last_saved[t], sizeof s->disk_last_saved[0], "%s", file); // saving it again: under its name
-        item_path(s, t, file, path, sizeof path);
-        if (shares_folder(t)) { // the next load of any type opens here
-            char here[700];
-            type_dir(s, t, here, sizeof here);
-            clean_path(here, s->disk_load_at, sizeof s->disk_load_at);
+        const char *file = s->disk_files[s->disk_file]; // named in full, as the folder holds it
+        char base[64], here[700];
+        type_dir(s, t, here, sizeof here);
+        if (all_files(s)) { // ALL FILES: the name in full
+            base_name(s, s->disk_file, base, sizeof base);
+            snprintf(path, sizeof path, "%.600s/%s", here, file);
+            snprintf(load_last, sizeof load_last, "%s", file);
+        } else { // one type: listed without its extension
+            snprintf(base, sizeof base, "%s", file);
+            item_path(s, t, file, path, sizeof path);
         }
+        snprintf(s->disk_last_item[t], sizeof s->disk_last_item[0], "%s", base);
+        snprintf(s->disk_last_saved[t], sizeof s->disk_last_saved[0], "%s", base); // saving it again: under its name
+        if (all_files(s) || shares_folder(t)) clean_path(here, s->disk_load_at, sizeof s->disk_load_at); // the next load opens here
         switch (t) {
         case DISK_PROJECT: case DISK_AUTOLOAD: rc = disk_project_load(s, path); break;
         case DISK_PROGRAM: rc = disk_program_load(s, s->disk_which, path); if (rc == 0) track_takes_program(s, s->disk_which); break;
@@ -1662,7 +1815,7 @@ static void perform(struct os *s, struct ui *u, int action) {
             struct sample *x = wav_load(path);
             if (x) {
                 os_undo_save(s, "Load Sample");
-                os_pad_assign(s, s->selected, x, file);
+                os_pad_assign(s, s->selected, x, base);
                 if (s->disk_type == DISK_SAMPLE) os_auto_root(s, s->selected);
                 rc = 0;
             }
@@ -1673,7 +1826,7 @@ static void perform(struct os *s, struct ui *u, int action) {
             struct sample *x = snd_load(path, &in);
             if (x) {
                 os_undo_save(s, "Load Sample");
-                os_pad_assign(s, s->selected, x, in.name[0] ? in.name : file);
+                os_pad_assign(s, s->selected, x, in.name[0] ? in.name : base);
                 snd_to_pad(&s->pads[s->selected].p, x, &in);
                 os_pad_push(s, s->selected);
                 rc = 0;
@@ -1751,7 +1904,7 @@ static void perform(struct os *s, struct ui *u, int action) {
             struct seq_import *im = calloc(1, sizeof *im);
             int xl_all = t == DISK_XLSEQ && ends_ci(file, ".all");
             if (im && (xl_all ? imp_xl_all_load(im, path) : t == DISK_MPC ? imp_mpc_load(im, path) : imp_midi_load(im, path)) == 0) {
-                if (t == DISK_XLSEQ && !xl_all) imp_xl_mid_fix(im, path);
+                if ((t == DISK_XLSEQ || t == DISK_MIDI) && !xl_all) imp_xl_mid_fix(im, path); // a 2000XL's .MID: its drum tracks
                 snprintf(im->file, sizeof im->file, "%.39s", file);
                 s->imp = im;
                 s->disk_ask = im->nseq > 1 ? 'Q' : 'T';
@@ -1765,7 +1918,7 @@ static void perform(struct os *s, struct ui *u, int action) {
             return;
         }
         }
-        snprintf(msg, sizeof msg, rc == 0 ? "Loaded: %.16s" : "Could not load %.10s", file);
+        snprintf(msg, sizeof msg, rc == 0 ? "Loaded: %.16s" : "Could not load %.10s", base);
     } else if (action == 'E') { // export
         char dir[700], here[600];
         type_dir(s, t, here, sizeof here);
@@ -1796,13 +1949,26 @@ static void perform(struct os *s, struct ui *u, int action) {
         if (rc == 0) snprintf(s->disk_at, sizeof s->disk_at, "%s", path), s->disk_file = 0;
         snprintf(s->disk_name, sizeof s->disk_name, "%s", s->disk_keep); // the item's name back
     } else if (action == 'D') { // delete, once confirmed
-        item_path(s, t, s->disk_files[s->disk_file], path, sizeof path);
+        if (all_files(s)) { // named in full
+            char here[700];
+            type_dir(s, t, here, sizeof here);
+            snprintf(path, sizeof path, "%.600s/%s", here, s->disk_files[s->disk_file]);
+        } else item_path(s, t, s->disk_files[s->disk_file], path, sizeof path);
         rc = remove_tree(path);
         snprintf(msg, sizeof msg, rc == 0 ? "Deleted" : "Could not delete");
     } else if (action == 'R') { // rename
         char to[700];
-        item_path(s, t, s->disk_files[s->disk_file], path, sizeof path);
-        item_path(s, t, name, to, sizeof to);
+        if (all_files(s)) { // named in full: the new name keeps the file's extension
+            char here[700], base[64];
+            const char *file = s->disk_files[s->disk_file];
+            base_name(s, s->disk_file, base, sizeof base);
+            type_dir(s, t, here, sizeof here);
+            snprintf(path, sizeof path, "%.600s/%s", here, file);
+            snprintf(to, sizeof to, "%.600s/%s%s", here, name, file + strlen(base));
+        } else {
+            item_path(s, t, s->disk_files[s->disk_file], path, sizeof path);
+            item_path(s, t, name, to, sizeof to);
+        }
         rc = access(to, F_OK) == 0 ? -1 : rename(path, to);
         snprintf(msg, sizeof msg, rc == 0 ? "Renamed: %.16s" : "Name taken or no card", name);
     }
@@ -1967,8 +2133,16 @@ static void load_item(struct os *s) {
     else if (is_prog(s->disk_type) && !(s->disk_type == DISK_XLPGM && s->disk_nfiles && xl_file(DISK_XLPGM, s->disk_files[s->disk_file]) &&
                                        ends_ci(s->disk_files[s->disk_file], ".aps")))
         s->disk_ask = 'P'; // into which program (an .APS: into the empty ones)
+    else if (s->disk_type == DISK_ARP) s->disk_ask = 'P'; // into which USER pattern
     else if (s->disk_type == DISK_SEQFILE && seq_in_use(s, s->disk_which)) s->disk_ask = 'O'; // replace it?
     else s->disk_pending = 'L';
+}
+
+// The highlighted entry loaded as its own type: the questions that type asks come first.
+static void load_entry(struct os *s, int type) {
+    s->disk_type = type;
+    s->disk_which = is_prog(type) ? s->program : is_seqtype(type) ? s->seq.current : clampi(s->disk_which, 0, ARP_USER - 1);
+    load_item(s);
 }
 
 static void browse_frame(struct os *s, struct ui *u, const struct input *in) {
@@ -1977,18 +2151,24 @@ static void browse_frame(struct os *s, struct ui *u, const struct input *in) {
     s->disk_file = clampi(s->disk_file + in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS), 0, n > 0 ? n - 1 : 0);
     if (s->disk_file != was) disk_keep_bar(s);
     int on_item = n && !s->disk_isdir[s->disk_file], on_folder = n && s->disk_isdir[s->disk_file];
+    int on_xl = on_folder && s->disk_isdir[s->disk_file] == 1 && s->disk_ftype[s->disk_file] == DISK_XLPRJ; // a 2000XL project's folder
     if (input_down(in, IN_B1) && !in->shift) {                    // <Back>
         if (n && s->disk_isdir[0] == 2) open_folder(s, 0);
         else s->disk_page = 0;
     } else if (input_down(in, IN_B2) && in->shift && on_item) {   // SHIFT + B2: <Delete>, asked first
         s->disk_ask = 'D';
+    } else if (input_down(in, IN_B2) && on_xl) {                 // <Load Prj>: the whole 2000XL project
+        load_entry(s, DISK_XLPRJ);
     } else if (input_down(in, IN_B2) && on_item) {               // <Rename>
-        snprintf(s->disk_name, sizeof s->disk_name, "%s", s->disk_files[s->disk_file]);
+        if (all_files(s)) base_name(s, s->disk_file, s->disk_name, sizeof s->disk_name);
+        else snprintf(s->disk_name, sizeof s->disk_name, "%s", s->disk_files[s->disk_file]);
         s->disk_renaming = 1, s->disk_cursor = DF_NAME, s->disk_pos = 0;
     } else if ((in->encoder_press || input_down(in, IN_B3)) && on_folder) {
         open_folder(s, s->disk_file);                             // <Open> (.. goes up)
     } else if ((in->encoder_press || input_down(in, IN_B3)) && on_item) {
-        load_item(s);                                             // <Load>
+        if (!all_files(s)) load_item(s);                         // <Load>, as the Type chosen
+        else if (s->disk_ftype[s->disk_file] < 0) s->disk_ask = 'U'; // not a file the MPC reads
+        else load_entry(s, s->disk_ftype[s->disk_file]);
     }
     if (s->disk_ask || s->disk_renaming || s->disk_page == 0) { // drawn as that next frame
         ui_wake(u, 1);
@@ -1996,12 +2176,18 @@ static void browse_frame(struct os *s, struct ui *u, const struct input *in) {
     }
     n = s->disk_nfiles;
     on_item = n && !s->disk_isdir[s->disk_file], on_folder = n && s->disk_isdir[s->disk_file];
+    on_xl = on_folder && s->disk_isdir[s->disk_file] == 1 && s->disk_ftype[s->disk_file] == DISK_XLPRJ;
+    int ft = n ? s->disk_ftype[s->disk_file] : -1;
     lcd_text(u, 0, KEY_ROW, "<Back>");
     if (on_item) lcd_text(u, 8, KEY_ROW, in->shift ? "<Delete>" : "<Rename>");
+    if (on_xl) lcd_text(u, 7, KEY_ROW, "<Load Prj>");
     if (on_folder) lcd_text(u, 20, KEY_ROW, "<Open>");
     else if (on_item) lcd_text(u, 20, KEY_ROW, "<Load>");
-    char title[40];
-    snprintf(title, sizeof title, "Load %s", TYPES[s->disk_type]);
+    char title[40]; // what the highlighted file loads as
+    if (on_item && ft < 0) snprintf(title, sizeof title, "Load: unknown type");
+    else if (on_item && is_sound(ft)) snprintf(title, sizeof title, "Load %s > %c%02d", ft == DISK_WAVE ? "S600 OSC" : TYPES[ft], 'A' + s->selected / 16, s->selected % 16 + 1);
+    else if (on_item || on_xl) snprintf(title, sizeof title, "Load %s", TYPES[ft]);
+    else snprintf(title, sizeof title, "Load");
     lcd_rule(u, TITLE_ROW, s->disk_pending ? "Working..." : title);
     char dir[700], here[700], root[700], v[48];
     type_dir(s, s->disk_type, dir, sizeof dir);
@@ -2016,7 +2202,7 @@ static void browse_frame(struct os *s, struct ui *u, const struct input *in) {
     int items = 0;
     for (int i = 0; i < n; i++) items += !s->disk_isdir[i] || s->disk_isdir[i] == 1;
     if (!n) lcd_center(u, 8, "(empty)");
-    else if (!items) lcd_center(u, 9, "(nothing to load here)");
+    else if (!items) lcd_center(u, 9, "(empty folder)");
     int top = s->disk_file - rows / 2 < 0 ? 0 : s->disk_file - rows / 2;
     if (top > n - rows) top = n - rows < 0 ? 0 : n - rows;
     for (int r = 0; r < rows && top + r < n; r++) {
@@ -2052,12 +2238,29 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
         import_frame(s, u, in);
         return;
     }
+    if (s->disk_ask == 'U') { // a file the MPC does not read: said so, back to the list
+        if (input_down(in, IN_B1) || input_down(in, IN_B3) || in->encoder_press) {
+            s->disk_ask = 0;
+            ui_wake(u, 1);
+            return;
+        }
+        lcd_rule(u, TITLE_ROW, "Load");
+        lcd_center(u, 5, "Unrecognized file type");
+        char q[48];
+        snprintf(q, sizeof q, "%.26s", s->disk_files[s->disk_file]);
+        lcd_center(u, 7, q);
+        lcd_center(u, 9, "The MPC cannot load");
+        lcd_center(u, 10, "this kind of file");
+        lcd_text(u, 22, KEY_ROW, "<OK>");
+        lcd_rule(u, BOTTOM_ROW, 0);
+        return;
+    }
     if (s->disk_ask) { // a question first: replacing or deleting
         if (input_down(in, IN_B1)) s->disk_ask = 0;
         if (s->disk_ask == 'P') { // the wheel picks the program it goes into
             int d = in->encoder + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
-            s->disk_which = clampi(s->disk_which + d, 0, OS_PROGRAMS - 1);
-            if (input_down(in, IN_B2)) { // <To Empty>: the first program with no sounds, nothing cleared
+            s->disk_which = clampi(s->disk_which + d, 0, (s->disk_type == DISK_ARP ? ARP_USER : OS_PROGRAMS) - 1);
+            if (input_down(in, IN_B2) && s->disk_type != DISK_ARP) { // <To Empty>: the first program with no sounds, nothing cleared
                 int to = -1;
                 for (int g = 0; g < OS_PROGRAMS && to < 0; g++)
                     if (!os_program_sounds(s, g)) to = g;
@@ -2090,12 +2293,13 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
             s->disk_ask = 0, s->disk_pending = 'L';
         } else if (input_down(in, IN_B3)) s->disk_pending = s->disk_ask == 'P' || s->disk_ask == 'O' ? 'L' : s->disk_ask, s->disk_ask = 0;
         lcd_text(u, 0, KEY_ROW, s->disk_ask == 'P' ? "<Cancel>" : "<No>");
-        if (s->disk_ask == 'P') lcd_text(u, 9, KEY_ROW, "<To Empty>");
+        if (s->disk_ask == 'P' && s->disk_type != DISK_ARP) lcd_text(u, 9, KEY_ROW, "<To Empty>");
         if (s->disk_ask == 'E' && has_autoload(s)) lcd_text(u, 7, KEY_ROW, "<Autoload>");
         lcd_text(u, 21, KEY_ROW, "<Yes>");
         lcd_rule(u, TITLE_ROW, "Save/Load");
         char q[48];
         if (s->disk_ask == 'D') snprintf(q, sizeof q, "Delete %.16s?", s->disk_files[s->disk_file]);
+        else if (s->disk_ask == 'P' && s->disk_type == DISK_ARP) snprintf(q, sizeof q, "Load into USER %d?", s->disk_which + 1);
         else if (s->disk_ask == 'P') snprintf(q, sizeof q, "Load into Program %02d?", s->disk_which + 1);
         else if (s->disk_ask == 'O') snprintf(q, sizeof q, "Replace Seq %02d?", s->disk_which + 1);
         else if (s->disk_ask == 'C') snprintf(q, sizeof q, "Clear all, then load?");
@@ -2113,7 +2317,8 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
             lcd_center(u, 10, "(settings are kept)");
             if (has_autoload(s)) lcd_center(u, 12, "Autoload: power-on project");
         }
-        if (s->disk_ask == 'P') { // which program, and that what is there goes
+        if (s->disk_ask == 'P' && s->disk_type == DISK_ARP) lcd_center(u, 8, "Wheel: which USER pattern");
+        else if (s->disk_ask == 'P') { // which program, and that what is there goes
             snprintf(q, sizeof q, "%02d-%.16s", s->disk_which + 1, s->programs[s->disk_which].name);
             lcd_center(u, 7, q);
             lcd_center(u, 9, "Data will be cleared");
@@ -2194,7 +2399,11 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
                 int t2 = clampi(s->disk_type + d, 0, DISK_MPCPRJ);
                 while (t2 == DISK_MIDI || t2 == DISK_MPC || t2 == DISK_MPCPGM) t2 += d > 0 ? 1 : -1;
                 s->disk_type = t2;
-            } else s->disk_type = clampi(s->disk_type + d, 0, DISK_MPCPRJ);
+            } else { // LOAD: ALL FILES first, then each type
+                int pos = clampi((s->disk_typed ? s->disk_type : -1) + d, -1, DISK_MPCPRJ);
+                s->disk_typed = pos >= 0;
+                if (pos >= 0) s->disk_type = pos;
+            }
             s->disk_which = is_prog(s->disk_type) ? s->program : is_seqtype(s->disk_type) ? s->seq.current : 0;
             restore_folder(s), default_name(s); // the new type's folder: where it was last used
             break;
@@ -2278,10 +2487,32 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
         lcd_rule(u, BOTTOM_ROW, 0);
         return;
     }
-    snprintf(v, sizeof v, " %s ", TYPES[s->disk_type]);
-    lcd_text(u, 0, 4, rows[1].label);
-    if (s->disk_cursor == DF_TYPE) lcd_inverse(u, 6, 4, v);
-    else lcd_text(u, 6, 4, v);
+    if (all_files(s) && !s->disk_renaming) { // Type ALL FILES: the browser loads each file as what it is
+        lcd_text(u, 0, 4, "Type:");
+        if (s->disk_cursor == DF_TYPE) lcd_inverse(u, 6, 4, " ALL FILES ");
+        else lcd_text(u, 6, 4, " ALL FILES ");
+        lcd_text(u, 0, 5, "Clear all:");
+        snprintf(v, sizeof v, " %s ", s->disk_clear ? "YES" : "NO");
+        if (s->disk_cursor == DF_CLEAR) lcd_inverse(u, 11, 5, v);
+        else lcd_text(u, 11, 5, v);
+        lcd_text(u, 0, 6, "XPM:");
+        if (s->disk_xpm_layers == XPM_LOUDEST) snprintf(v, sizeof v, " LOUDEST LAYER ");
+        else if (s->disk_xpm_layers == XPM_MIX) snprintf(v, sizeof v, " MIX (tune/level/pan) ");
+        else snprintf(v, sizeof v, " LAYER %d ", s->disk_xpm_layers);
+        if (s->disk_cursor == DF_XPML) lcd_inverse(u, 4, 6, v);
+        else lcd_text(u, 4, 6, v);
+        lcd_text(u, 0, 8, "Browse: every file here,");
+        lcd_text(u, 0, 9, "each loads as what it is.");
+        lcd_text(u, 0, 10, "Or turn Type to one kind");
+        lcd_text(u, 0, 11, "to see only those files.");
+    }
+    if (all_files(s) && !s->disk_renaming) goto folder_row;
+    if (!all_files(s)) {
+        snprintf(v, sizeof v, " %s ", TYPES[s->disk_type]);
+        lcd_text(u, 0, 4, rows[1].label);
+        if (s->disk_cursor == DF_TYPE) lcd_inverse(u, 6, 4, v);
+        else lcd_text(u, 6, 4, v);
+    }
     if (field_shown(s, DF_SNDFMT)) { // which MPC's .SND: the 2000XL's keeps the loop, the 3000 reads only its own
         lcd_text(u, 13, 4, "For:");
         snprintf(v, sizeof v, " %s ", s->disk_snd3000 ? "3000" : "2000XL");
@@ -2365,6 +2596,7 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
             else lcd_text(u, 0, top + r, v);
         }
     }
+folder_row:
     { // where: the folder, from the top of the card
         char dir[700], here[700], root[700];
         type_dir(s, s->disk_type, dir, sizeof dir);

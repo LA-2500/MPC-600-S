@@ -12,6 +12,7 @@ static const char *const CC_NAMES[MCC_COUNT] = {"Level:", "Pan:", "EQ Low:", "EQ
 void midi_cc_defaults(struct midi_settings *m) {
     m->cc_target = CCT_BANK;
     memcpy(m->cc, CC_DEFAULT, sizeof m->cc);
+    m->fader_cc = 0; // the slider, from MIDI IN: CC 0 to start
 }
 
 void midi_defaults(struct midi_settings *m) {
@@ -164,11 +165,11 @@ void midi_frame(struct os *s, struct ui *u, const struct input *in) {
 // ---- Mixer CC Map ----
 
 // The CC page: Mixer CC on or off, its Target, then each control's CC.
-enum { C_ON, C_TARGET, C_FIRST };
+enum { C_ON, C_TARGET, C_FIRST, C_FADER = C_FIRST + MCC_COUNT }; // the mixer's controls, then the slider's CC
 
 void ccmap_frame(struct os *s, struct ui *u, const struct input *in) {
     struct midi_settings *m = &s->midi;
-    int n = C_FIRST + MCC_COUNT;
+    int n = C_FADER + 1;
     if (input_down(in, IN_B1)) return back(s, u, OS_MIDI);
     if (input_down(in, IN_B2)) { // <Learn>: 1 + the control; from Mixer CC or Target, the first control
         if (s->cursor_ccmap < C_FIRST) s->cursor_ccmap = C_FIRST;
@@ -183,6 +184,7 @@ void ccmap_frame(struct os *s, struct ui *u, const struct input *in) {
     int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d && s->cursor_ccmap == C_ON) m->mixer_cc = d > 0, os_save_settings(s);
     else if (d && s->cursor_ccmap == C_TARGET) m->cc_target = d > 0 ? CCT_SELECTED : CCT_BANK;
+    else if (d && s->cursor_ccmap == C_FADER) m->fader_cc = clampi(m->fader_cc + d, -1, 127); // below 0 is OFF
     else if (d) m->cc[s->cursor_ccmap - C_FIRST] = clampi(m->cc[s->cursor_ccmap - C_FIRST] + d, -1, 127); // below 0 is OFF
 
     lcd_text(u, 0, KEY_ROW, "<Back>");
@@ -206,9 +208,16 @@ void ccmap_frame(struct os *s, struct ui *u, const struct input *in) {
         if (s->cursor_ccmap == C_FIRST + i) lcd_inverse(u, 9, 5 + i, v);
         else lcd_text(u, 9, 5 + i, v);
     }
-    if (s->cc_learn) lcd_text(u, 0, 12, "Move a control to assign");
-    else if (m->cc_target == CCT_BANK) lcd_text(u, 0, 12, "Chn 1-16: bank's strips");
-    else lcd_text(u, 0, 12, "Base Chn: selected track");
+    lcd_text(u, 0, 5 + MCC_COUNT, "Fader:"); // the MPC's slider, moved from MIDI IN (Mixer CC on or off)
+    if (m->fader_cc < 0) snprintf(v, sizeof v, " OFF ");
+    else snprintf(v, sizeof v, " CC %3d ", m->fader_cc);
+    if (s->cursor_ccmap == C_FADER) lcd_inverse(u, 9, 5 + MCC_COUNT, v);
+    else lcd_text(u, 9, 5 + MCC_COUNT, v);
+    int row = 6 + MCC_COUNT;
+    if (s->cc_learn) lcd_text(u, 0, row, "Move a control to assign");
+    else if (s->cursor_ccmap == C_FADER) lcd_text(u, 0, row, "Moves the slider, any page");
+    else if (m->cc_target == CCT_BANK) lcd_text(u, 0, row, "Chn 1-16: bank's strips");
+    else lcd_text(u, 0, row, "Base Chn: selected track");
     lcd_rule(u, BOTTOM_ROW, 0);
 }
 
@@ -216,6 +225,15 @@ void ccmap_frame(struct os *s, struct ui *u, const struct input *in) {
 // at once, and the cursor moves to the next control, ready for the next <Learn>.
 void ccmap_learned(struct os *s, const struct ui *u, int cc) {
     int i = s->cc_learn - 1;
+    if (i == MCC_COUNT) { // Fader: the slider's CC (Mixer CC left as it is)
+        s->midi.fader_cc = cc;
+        s->cc_learn = 0;
+        char msg[32];
+        snprintf(msg, sizeof msg, "Fader: CC %d", cc);
+        os_toast(s, u, msg);
+        os_save_settings(s);
+        return;
+    }
     if (i < 0 || i >= MCC_COUNT) return;
     s->midi.cc[i] = cc;
     s->midi.mixer_cc = 1;

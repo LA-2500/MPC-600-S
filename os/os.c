@@ -1255,6 +1255,7 @@ static void midi_in(struct os *s, struct ui *u, const unsigned char *m, int from
             }
             s->sus_down = down;
         }
+        if (M->fader_cc >= 0 && m[1] == M->fader_cc && (!M->recv || ch == M->recv)) s->ext_fader = m[2] + 1; // Fader CC: the slider
         if (M->mixer_cc) // the mixer: on the bank's strips by channel, or the selected one on Base Chn
             for (int c = 0; c < MCC_COUNT; c++) {
                 if (M->cc[c] != m[1]) continue;
@@ -1596,11 +1597,12 @@ void os_load_settings(struct os *s) {
             snprintf(s->home_dir, sizeof s->home_dir, "%s", line + strlen(SETTING_HOME));
         if (strncmp(line, SETTING_MIDI, strlen(SETTING_MIDI)) == 0) {
             struct midi_settings m = s->midi;
-            int n = sscanf(line + strlen(SETTING_MIDI), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+            int n = sscanf(line + strlen(SETTING_MIDI), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
                            &m.ext, &m.base, &m.recv, &m.sync, &m.local, &m.thru, &m.sustain, &m.foot, &m.mixer_cc,
                            &m.cc_target, &m.cc[0], &m.cc[1], &m.cc[2], &m.cc[3], &m.cc[4], &m.cc[5], &m.cc[6], &m.usb,
-                           &m.sync_in, &m.foot_chn, &m.foot_cc, &m.foot_pol);
-            if (n == 17 || n == 19 || n == 22) s->midi = m; // 17: before USB MIDI; 19: before the footswitch's own
+                           &m.sync_in, &m.foot_chn, &m.foot_cc, &m.foot_pol, &m.fader_cc);
+            if (n == 17 || n == 19 || n == 22 || n == 23) s->midi = m; // 22: before the Fader CC
+            s->midi.fader_cc = s->midi.fader_cc < -1 || s->midi.fader_cc > 127 ? 0 : s->midi.fader_cc; // 17: before USB MIDI; 19: before the footswitch's own
             s->midi.foot = s->midi.foot < 0 || s->midi.foot >= FOOT_MODES ? FOOT_PLAY : s->midi.foot;
             s->midi.foot_chn = s->midi.foot_chn < 0 || s->midi.foot_chn > 16 ? 0 : s->midi.foot_chn;
             s->midi.foot_cc = s->midi.foot_cc < 0 || s->midi.foot_cc > 127 ? 64 : s->midi.foot_cc;
@@ -1640,7 +1642,7 @@ static int save_settings(const struct os *s) {
     fprintf(f, "%s%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", SETTING_MIDI, m->ext, m->base, m->recv, m->sync, m->local, m->thru,
             m->sustain, m->foot, m->mixer_cc, m->cc_target);
     for (int c = 0; c < MCC_COUNT; c++) fprintf(f, ",%d", m->cc[c]);
-    fprintf(f, ",%d,%d,%d,%d,%d", m->usb, m->sync_in, m->foot_chn, m->foot_cc, m->foot_pol);
+    fprintf(f, ",%d,%d,%d,%d,%d,%d", m->usb, m->sync_in, m->foot_chn, m->foot_cc, m->foot_pol, m->fader_cc);
     fprintf(f, "\n%s%d", SETTING_INPUT, s->input_src);
     char fx[1600];
     infx_save_line(s, fx, sizeof fx);
@@ -3121,6 +3123,13 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
     int midi_from = MIDI_PORT_EXT;
     for (int guard = 0; s->midi_in_read && guard < 256 && s->midi_in_read(midi_msg, &midi_from); guard++)
         midi_in(s, u, midi_msg, midi_from);
+    struct input from_midi;
+    if (s->ext_fader) { // Fader CC: the slider moved from MIDI, the page takes it as a hand on it
+        from_midi = *in;
+        from_midi.fader_moved = 1, from_midi.fader = s->ext_fader - 1;
+        s->ext_fader = 0;
+        in = &from_midi;
+    }
     s->seq.midi_off = !s->midi.ext && !s->midi.usb;
     s->seq.sync_send = s->midi.sync == SYNC_SEND;
     s->seq.sync_follow = s->midi.sync == SYNC_RECEIVE;

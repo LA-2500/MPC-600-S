@@ -81,14 +81,15 @@ static const struct {
      "LEVELS cycles Velocity, Tune, then off.\n"
      "Tip: in Tune, PAD BANK reaches further up and down the scale."},
     {OS_MIXER, -1, "Track Mixer",
-     "Sixteen tracks a bank; PAD BANK for the next. A pad picks its track's strip.\n"
+     "Sixteen tracks a bank. Pick a track: a pad (its strip in this bank), or - and + (the "
+     "track before or after, on into the next bank). PAD BANK: the next sixteen.\n"
      "Slider: level (it takes over once it reaches the value). Wheel: pan.\n"
-     "B1 Mute.\nB2 Solo.\nB3 EQ.\f"
+     "B1 Mute.\nB2 Solo.\nB3 FX Sends: each track's sends to the Track/Mixer effects. There, "
+     "Shift+B3: the channel's Insert Effects.\f"
      "Hidden keys:\n"
      "Shift+B1 Reset EQ.\n"
      "Shift+B2 MIDI CC on/off.\n"
-     "Shift+B3 FX Sends: each track's sends to the Track/Mixer effects. There, Shift+B3 again: "
-     "the channel's Insert Effects.\n"
+     "Shift+B3 EQ: the track's EQ.\n"
      "Tip: the mixer answers MIDI CC: set it up on MIDI Settings (Shift+Pad 8)."},
     {OS_EQ, -1, "EQ Settings",
      "The track's three-band EQ. Type 1073 (stepped) or 4000 E (any frequency, mid Q).\n"
@@ -385,7 +386,9 @@ static const struct {
      "<Learn>, then move a knob or fader on your controller: the selected control takes its "
      "CC, Mixer CC goes on, and the next control is selected. <Learn> again for the next.\n"
      "Or set a CC with the wheel.\n"
-     "<Default>: every CC back to OFF."},
+     "Fader: the CC that moves the MPC's slider from MIDI IN (Receive Chn), on any page, as if "
+     "moved by hand. CC 0 to start; OFF below 0. Works with Mixer CC on or off.\n"
+     "<Default>: every mixer CC back to OFF, Fader to CC 0."},
     {OS_PADNOTES, -1, "Pad Notes",
      "The MIDI note each pad sends and answers to. Press a pad, then set its note, or "
      "<Learn> and play it.\n"
@@ -413,7 +416,7 @@ static const struct {
      "Input: INST L for a guitar or bass straight into the left input: mono, with Gain "
      "(0-30 dB) and Brt (Bright: puts back the treble a passive pickup loses). A buffer pedal "
      "first sounds best. USB: a computer's audio.\n"
-     "Sends: the mixer, Shift+B3."},
+     "Sends: the mixer, B3."},
     {OS_SENDS, -1, "FX Sends",
      "Each track's send to each of the nine Track/Mixer effects. B1/B2 pick the effect; a "
      "pad picks the track; the slider or wheel sets the send.\f"
@@ -426,8 +429,8 @@ static const struct {
      "Nothing of the dry sound is added back: each effect's own Mix decides that.\n"
      "Order: the inserts, then the fader and pan, then the sends (they get the sound after "
      "the inserts), then the EQ.\f"
-     "Getting here: SHIFT + Pad 9 (the mixer), a pad to pick the track, SHIFT + B3 (FX Sends), "
-     "SHIFT + B3 again. B1 <Back>: FX Sends.\n"
+     "Getting here: SHIFT + Pad 9 (the mixer), a pad to pick the track, B3 (FX Sends), "
+     "then SHIFT + B3. B1 <Back>: FX Sends.\n"
      "B3 <Add>: an insert at the end of this track's chain (an EQ to start). B2 <Remove>: the "
      "one shown.\f"
      "Insert slots: there are 8, shared by every track. Each effect uses as many as it costs "
@@ -553,11 +556,17 @@ static const struct {
      "file's by Pad Notes; each plays its MPC program, if loaded (MPC 2500 PROGRAM first). KEYS tracks play the program's S600 Instrument, or are MIDI tracks "
      "on an MPC program.\f"
      "Names: the wheel sets the letter, - and + move along it.\n"
-     "Folders: each type opens in its own; .. goes up, anywhere on the card. Folders show as "
+     "Folders: each type saves in its own; LOAD opens where it last loaded; .. goes up, anywhere on the card. Folders show as "
      "/NAME.\f"
      "SAVE and EXPORT:\nB1 <New Dir> makes a folder here.\nB2 <Open> goes into a folder (or "
      "takes an item's name).\nB3 saves or exports here.\f"
-     "LOAD:\nB1 renames (on a folder: <Up>, out of this one).\nB2 deletes (asked first).\nB3 loads, or opens a folder.\f"
+     "LOAD: no type to choose. <Browse> lists everything in the folder, and each file loads as "
+     "what it is, by its name (and, for .PGM and .ALL, by which MPC made it): a saved project or "
+     "program (its folder), WAV, .SND, .xpm, sequence (.sq6), .mid, MPC 2500 or 2000XL .ALL/.SEQ/"
+     ".PGM/.APS/.PRJ, settings (.txt), FX chain, track FX, arp pattern. The title says what the "
+     "highlighted file loads as. A file the MPC does not read says so.\n"
+     "B1 <Back> goes up a folder. B2 renames (SHIFT+B2 deletes, asked first; on a 2000XL "
+     "project's folder, <Load Prj> loads it whole). B3 or push loads, or opens a folder.\f"
      "EXPORT: a sequence or song as a folder of WAVs: each track with notes (mono or stereo), "
      "and the stereo mix with Master FX.\n"
      "MIXDOWN SEQ, MIXDOWN SONG: the stereo mix alone, one WAV.\f"

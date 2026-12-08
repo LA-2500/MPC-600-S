@@ -1549,14 +1549,14 @@ void seq_mixer_frame(struct os *s, struct ui *u, const struct input *in) {
         } else if (input_down(in, IN_B1)) {
             s->mixer_ask = 0;
         }
-    } else if (input_down(in, IN_B3) && !in->shift) {
-        eq_open(s);
+    } else if (input_down(in, IN_B3) && !in->shift) { // <FX>: the FX Sends page (Track/Mixer effects)
+        sends_open(s);
         ui_wake(u, 1);
         return;
     } else if (input_down(in, IN_B1) && in->shift) {
         s->mixer_ask = 1;
-    } else if (input_down(in, IN_B3) && in->shift) { // the FX Sends page (Track/Mixer effects)
-        sends_open(s);
+    } else if (input_down(in, IN_B3) && in->shift) { // Shift + B3 <EQ>: the track's EQ
+        eq_open(s);
         ui_wake(u, 1);
         return;
     } else if (input_down(in, IN_B2) && in->shift) { // MIDI CC control of the mixer, on or off
@@ -1565,6 +1565,15 @@ void seq_mixer_frame(struct os *s, struct ui *u, const struct input *in) {
         os_save_settings(s);
     }
     pthread_mutex_lock(&sq->lock);
+    int step = s->mixer_ask || in->shift ? 0 : input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    if (step) { // - and +: the track before or after, on into the next bank (Trk:)
+        int to = clampi(s->mixer_track + step, 0, SEQ_TRACKS - 1);
+        if (to != s->mixer_track) {
+            s->mixer_track = to, s->bank = to / 16;
+            s->fader_caught = 0;
+            for (int i = 0; i < 3; i++) s->knob_caught[i] = 0;
+        }
+    }
     if (s->mixer_track / 16 != s->bank) { // PAD BANK: the same place in the next sixteen
         s->mixer_track = s->bank * 16 + s->mixer_track % 16;
         if (s->mixer_track >= SEQ_TRACKS) s->mixer_track = SEQ_TRACKS - 1;
@@ -1594,7 +1603,7 @@ void seq_mixer_frame(struct os *s, struct ui *u, const struct input *in) {
         }
     }
     // The wheel pans it (not while a knob or the slider is being worked: that shakes the wheel too).
-    int d = (os_ctl_busy(s) ? 0 : in->encoder) + (in->shift ? 0 : input_down(in, IN_PLUS) - input_down(in, IN_MINUS));
+    int d = os_ctl_busy(s) ? 0 : in->encoder;
     if (d) {
         k->pan = clampi(k->pan + d, -50, 50);
         changed = 1;
@@ -1623,13 +1632,13 @@ void seq_mixer_frame(struct os *s, struct ui *u, const struct input *in) {
         lcd_text(u, 0, KEY_ROW, "<Reset EQ>");
         if (s->midi.mixer_cc) lcd_inverse(u, 11, KEY_ROW, "<MIDI CC>");
         else lcd_text(u, 11, KEY_ROW, "<MIDI CC>");
-        lcd_text(u, 21, KEY_ROW, "<FX>");
+        lcd_text(u, 20, KEY_ROW, "<EQ>");
     } else {
         if (k->mute) lcd_inverse(u, 0, KEY_ROW, "<Mute>");
         else lcd_text(u, 0, KEY_ROW, "<Mute>");
         if (k->solo) lcd_inverse(u, 9, KEY_ROW, "<Solo>");
         else lcd_text(u, 9, KEY_ROW, "<Solo>");
-        lcd_text(u, 20, KEY_ROW, "<EQ>");
+        lcd_text(u, 21, KEY_ROW, "<FX>");
     }
     // On the 2000XL layout everything under the tabs sits XL_DROP lower; DEFAULT as it was.
     int dy = XL_DROP;
