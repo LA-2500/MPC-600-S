@@ -468,7 +468,9 @@ static const struct {
      "B1 <Type> changes which. PAD BANK shows the next sixteen.\f"
      "<All Off> clears the type shown.\n"
      "SHIFT+MUTE (UNMUTE ALL), on any page: every track unmuted.\n"
-     "Next Seq: with the wheel on every type: the sequence that plays next."},
+     "Next Seq: with the wheel on every type: the sequence that plays next.\f"
+     "Recording (REC or OVERDUB), mutes and solos pressed here go into the sequence, on the "
+     "Timing Correct grid, and play back. Erase the track to clear them."},
     {OS_SONG, -1, "Song",
      "Sequences chained into a song. Press pads to add steps: A01 is sequence 1, B01 is 17. "
      "Each goes in at the selected step, and the selection moves on.\f"

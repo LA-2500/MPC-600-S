@@ -8090,6 +8090,46 @@ static void test_layout_xl(const char *shot_dir) {
     CHECK(lcd_layout == LAYOUT_DEFAULT);
 }
 
+// Track Mute page presses while recording go into the sequence, with the state before them at
+// the start, and play back.
+static void test_mute_recording(void) {
+    seq_fresh();
+    load_pad(0);
+    struct seq *sq = &os.seq;
+    seq_add_note(sq, 0, 1, 0, 0, 100, 24);
+    tap(IN_MUTE);
+    CHECK(os.screen == OS_MUTE && os.mute_type == MUTE_TRACK);
+    pthread_mutex_lock(&sq->lock); // overdubbing, half a beat in
+    sq->mode = SEQ_OVERDUB, sq->pos = 48;
+    pthread_mutex_unlock(&sq->lock);
+    struct input in = blank();
+    in.pad_hit[1] = 100; // track 2 muted
+    frame(&in);
+    const struct seq_track *k = &sq->sequence[0].track[1];
+    CHECK(k->mute && k->nauto == 2);
+    CHECK(k->autos[0].tick == 0 && k->autos[0].param == AUTO_TMUTE && k->autos[0].value == 0);
+    CHECK(k->autos[1].param == AUTO_TMUTE && k->autos[1].value == 1 && k->autos[1].tick == seq_correct(sq, 48, seq_length(&sq->sequence[0])));
+    // A pad filter on Erase leaves a track's own mutes alone.
+    unsigned char pads[128] = {0};
+    pads[0] = 1;
+    seq_erase_range(sq, 0, 1, 0, 1u << 30, pads);
+    CHECK(k->nauto == 2);
+    // Played back from the start: unmuted at the top, muted once it passes the press.
+    seq_stop(sq, 1);
+    sq->sequence[0].track[1].mute = 1;
+    seq_play(sq, 1);
+    render(128);
+    CHECK(!k->mute);
+    for (int i = 0; i < 400 && sq->pos < 120; i++) render(128);
+    CHECK(sq->pos >= 120 && k->mute);
+    seq_stop(sq, 1);
+    // Not from other pages: the mixer's <Mute> records nothing.
+    tap(IN_B3); // <Back>
+    CHECK(os.screen != OS_MUTE);
+    engine_kill_all(&e);
+    for (int i = 0; i < 40; i++) render(128);
+}
+
 static void test_track_mute(const char *shot_dir) {
     seq_fresh();
     load_pad(0);
@@ -11236,6 +11276,7 @@ int main(int argc, char **argv) {
     test_loop_screen(argc > 1 ? argv[1] : 0);
     test_s600_engine();
     test_s600_automation();
+    test_mute_recording();
     test_zoomed_knobs();
     test_loop_in_sequence();
     test_swing_tables();

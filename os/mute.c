@@ -47,19 +47,27 @@ void mute_pad(struct os *s, struct ui *u, int i) {
     int n = s->bank * 16 + i;
     switch (s->mute_type) {
     case MUTE_TRACK:
-        if (n < SEQ_TRACKS) q->track[n].mute = !q->track[n].mute;
+        if (n < SEQ_TRACKS) {
+            q->track[n].mute = !q->track[n].mute;
+            seq_record_switch(sq, n, AUTO_TMUTE, 0, q->track[n].mute, !q->track[n].mute);
+        }
         break;
     case MUTE_TRACK_SOLO:
-        if (n < SEQ_TRACKS) q->track[n].solo = !q->track[n].solo;
+        if (n < SEQ_TRACKS) {
+            q->track[n].solo = !q->track[n].solo;
+            seq_record_switch(sq, n, AUTO_TSOLO, 0, q->track[n].solo, !q->track[n].solo);
+        }
         break;
     case MUTE_PAD: {
         int kit = q->track[sq->track].kit;
         sq->pad_mute[kit][n] = !sq->pad_mute[kit][n];
+        seq_record_switch(sq, sq->track, AUTO_PMUTE, n, sq->pad_mute[kit][n], !sq->pad_mute[kit][n]);
         break;
     }
     case MUTE_PAD_SOLO: {
         int kit = q->track[sq->track].kit;
         sq->pad_solo[kit][n] = !sq->pad_solo[kit][n];
+        seq_record_switch(sq, sq->track, AUTO_PSOLO, n, sq->pad_solo[kit][n], !sq->pad_solo[kit][n]);
         break;
     }
     case MUTE_SEQUENCE:
@@ -81,12 +89,15 @@ static void clear_type(struct os *s) {
     struct seq *sq = &s->seq;
     struct seq_sequence *q = &sq->sequence[sq->current];
     int kit = q->track[sq->track].kit;
+    // While recording, each switch turned off goes into the sequence, as if its pad were pressed.
     for (int t = 0; t < SEQ_TRACKS; t++) {
-        if (s->mute_type == MUTE_TRACK) q->track[t].mute = 0;
-        if (s->mute_type == MUTE_TRACK_SOLO) q->track[t].solo = 0;
+        if (s->mute_type == MUTE_TRACK && q->track[t].mute) q->track[t].mute = 0, seq_record_switch(sq, t, AUTO_TMUTE, 0, 0, 1);
+        if (s->mute_type == MUTE_TRACK_SOLO && q->track[t].solo) q->track[t].solo = 0, seq_record_switch(sq, t, AUTO_TSOLO, 0, 0, 1);
     }
-    if (s->mute_type == MUTE_PAD) memset(sq->pad_mute[kit], 0, 128);
-    if (s->mute_type == MUTE_PAD_SOLO) memset(sq->pad_solo[kit], 0, 128);
+    for (int n = 0; n < 128; n++) {
+        if (s->mute_type == MUTE_PAD && sq->pad_mute[kit][n]) sq->pad_mute[kit][n] = 0, seq_record_switch(sq, sq->track, AUTO_PMUTE, n, 0, 1);
+        if (s->mute_type == MUTE_PAD_SOLO && sq->pad_solo[kit][n]) sq->pad_solo[kit][n] = 0, seq_record_switch(sq, sq->track, AUTO_PSOLO, n, 0, 1);
+    }
     if (!sq->mute_next) seq_tracks_heard(s);
 }
 
@@ -95,7 +106,11 @@ void mute_unmute_all(struct os *s, struct ui *u) {
     struct seq *sq = &s->seq;
     pthread_mutex_lock(&sq->lock);
     struct seq_sequence *q = &sq->sequence[sq->current];
-    for (int t = 0; t < SEQ_TRACKS; t++) q->track[t].mute = 0;
+    // Recorded only from the Track Mute page, not from the other pages SHIFT + MUTE works on.
+    for (int t = 0; t < SEQ_TRACKS; t++) {
+        if (q->track[t].mute && s->screen == OS_MUTE) seq_record_switch(sq, t, AUTO_TMUTE, 0, 0, 1);
+        q->track[t].mute = 0;
+    }
     if (!sq->mute_next) seq_tracks_heard(s);
     pthread_mutex_unlock(&sq->lock);
     os_toast(s, u, "All tracks unmuted");

@@ -321,9 +321,56 @@ static int auto_lower_bound(const struct seq_track *k, double tick) {
 
 // Recorded fader moves in [start, end): a DRUM track changes the pad's sound, and any track
 // with a channel sends them out as MIDI controls.
+static int is_switch(int param) {
+    return param >= AUTO_TMUTE && param <= AUTO_PSOLO;
+}
+
+// An event a pad filter picks (notes NULL: all). A track's own mute or solo has no pad, so only
+// the whole track takes it.
+static int auto_picked(const struct seq_auto *m, const unsigned char *notes) {
+    if (!notes) return 1;
+    return m->param == AUTO_TMUTE || m->param == AUTO_TSOLO ? 0 : notes[m->pad];
+}
+
+// Recorded Track Mute page presses in [start, end), on every track, before the notes there
+// play: a mute on a bar's downbeat silences the note on it. Returns 1 when a track's mute or
+// solo changed.
+static int play_switches(struct seq *s, struct seq_sequence *q, double start, double end) {
+    int tracks = 0;
+    for (int t = 0; t < SEQ_TRACKS; t++) {
+        struct seq_track *k = &q->track[t];
+        if (!k->nauto) continue;
+        for (int a = auto_lower_bound(k, start); a < k->nauto && k->autos[a].tick < end; a++) {
+            const struct seq_auto *m = &k->autos[a];
+            int on = m->value != 0;
+            switch (m->param) {
+            case AUTO_TMUTE: tracks |= k->mute != on, k->mute = on; break;
+            case AUTO_TSOLO: tracks |= k->solo != on, k->solo = on; break;
+            case AUTO_PMUTE: s->pad_mute[k->kit][m->pad & 127] = (unsigned char)on; break;
+            case AUTO_PSOLO: s->pad_solo[k->kit][m->pad & 127] = (unsigned char)on; break;
+            }
+        }
+    }
+    return tracks;
+}
+
+// What the engine hears of each track after a recorded mute or solo, as seq_tracks_heard.
+static void tell_heard(struct seq *s, const struct block *b, const struct seq_sequence *q) {
+    if (s->mute_next) return; // NEXT NOTE: a muted track's sound plays out
+    int solo = 0;
+    for (int t = 0; t < SEQ_TRACKS && !solo; t++) solo = q->track[t].solo;
+    for (int t = 0; t < SEQ_TRACKS; t++) {
+        const struct seq_track *k = &q->track[t];
+        if (!seq_track_used(k)) continue;
+        int heard = !k->mute && (!solo || k->solo);
+        engine_track_mix(b->e, t + 1, heard ? k->level : 0, k->pan);
+    }
+}
+
 static void play_autos(struct seq *s, const struct block *b, const struct seq_track *k, double start, double end) {
     for (int a = auto_lower_bound(k, start); a < k->nauto && k->autos[a].tick < end; a++) {
         const struct seq_auto *m = &k->autos[a];
+        if (m->param >= AUTO_PARAMS) continue; // Track Mute presses: play_switches
         if (k->type != TRACK_MIDI) engine_apply_param(b->e, seq_track_slot(s, k, m->pad), m->param, m->value);
         if (k->channel > 0 && m->param < AUTO_PARAMS && AUTO_CC[m->param] >= 0)
             send3(s, 0xb0 | (k->channel - 1), AUTO_CC[m->param], m->value);
@@ -333,6 +380,7 @@ static void play_autos(struct seq *s, const struct block *b, const struct seq_tr
 // Plays and erases the notes in [start, end) of the current sequence.
 static void play_range(struct seq *s, const struct block *b, double start, double end) {
     struct seq_sequence *q = &s->sequence[s->current];
+    if (play_switches(s, q, start, end)) tell_heard(s, b, q);
     int solo = 0; // with any track soloed, only soloed tracks play
     for (int t = 0; t < SEQ_TRACKS && !solo; t++) solo = q->track[t].solo;
     for (int t = 0; t < SEQ_TRACKS; t++) {
@@ -1436,6 +1484,37 @@ int seq_record_auto(struct seq *s, int pad, int param, int value) {
     return recorded;
 }
 
+int seq_record_switch(struct seq *s, int track, int param, int pad, int value, int was) {
+    if (!is_switch(param) || track < 0 || track >= SEQ_TRACKS || pad < 0 || pad >= 128) return 0;
+    if (!(s->mode == SEQ_RECORDING || s->mode == SEQ_OVERDUB) || s->pos < 0) return 0;
+    struct seq_sequence *q = &s->sequence[s->current];
+    struct seq_track *k = &q->track[track];
+    uint32_t length = (uint32_t)seq_length(q), t = seq_correct(s, (uint32_t)s->pos, length);
+    // The first press of this switch on the track: what it was goes at the start too, so the
+    // sequence comes round to it again each time it loops.
+    int first = 1;
+    for (int i = 0; i < k->nauto && first; i++) first = !(k->autos[i].param == param && k->autos[i].pad == pad);
+    int need = 1 + (first && t > 0);
+    if (k->nauto + need > k->capauto) {
+        int cap = k->capauto ? k->capauto * 2 : 64;
+        if (cap < k->nauto + need) cap = k->nauto + need;
+        struct seq_auto *grown = realloc(k->autos, (size_t)cap * sizeof *grown);
+        if (!grown) return 0;
+        k->autos = grown, k->capauto = cap;
+    }
+    if (first && t > 0) {
+        memmove(&k->autos[1], &k->autos[0], (size_t)k->nauto * sizeof k->autos[0]);
+        k->autos[0] = (struct seq_auto){.tick = 0, .pad = (uint8_t)pad, .param = (uint8_t)param, .value = (uint8_t)(was != 0)};
+        k->nauto++;
+    }
+    drop_autos(k, pad, param, t, t); // pressed twice on one step: the last press counts
+    int at = auto_lower_bound(k, t + 0.5);
+    memmove(&k->autos[at + 1], &k->autos[at], (size_t)(k->nauto - at) * sizeof k->autos[0]);
+    k->autos[at] = (struct seq_auto){.tick = t, .pad = (uint8_t)pad, .param = (uint8_t)param, .value = (uint8_t)(value != 0)};
+    k->nauto++;
+    return 1;
+}
+
 int seq_auto_count(struct seq *s, int pad, int param) {
     pthread_mutex_lock(&s->lock);
     const struct seq_track *k = &s->sequence[s->current].track[s->track];
@@ -1477,7 +1556,7 @@ int seq_erase_range(struct seq *s, int sequence, int track, uint32_t from, uint3
         w = 0;
         for (int i = 0; i < k->nauto; i++) {
             const struct seq_auto *m = &k->autos[i];
-            if (m->tick >= from && m->tick < to && (!notes || notes[m->pad])) erased++;
+            if (m->tick >= from && m->tick < to && auto_picked(m, notes)) erased++;
             else k->autos[w++] = *m;
         }
         k->nauto = w;
@@ -1590,14 +1669,14 @@ static int gather(const struct seq_track *k, uint32_t from, uint32_t to, const u
     memset(g, 0, sizeof *g);
     int nn = 0, na = 0;
     for (int i = 0; i < k->count; i++) nn += k->notes[i].tick >= from && k->notes[i].tick < to && (!notes || notes[k->notes[i].note]);
-    for (int i = 0; i < k->nauto; i++) na += k->autos[i].tick >= from && k->autos[i].tick < to && (!notes || notes[k->autos[i].pad]);
+    for (int i = 0; i < k->nauto; i++) na += k->autos[i].tick >= from && k->autos[i].tick < to && auto_picked(&k->autos[i], notes);
     g->n = nn ? malloc((size_t)nn * sizeof *g->n) : 0;
     g->a = na ? malloc((size_t)na * sizeof *g->a) : 0;
     if ((nn && !g->n) || (na && !g->a)) return free(g->n), free(g->a), -1;
     for (int i = 0; i < k->count; i++)
         if (k->notes[i].tick >= from && k->notes[i].tick < to && (!notes || notes[k->notes[i].note])) g->n[g->nn++] = k->notes[i];
     for (int i = 0; i < k->nauto; i++)
-        if (k->autos[i].tick >= from && k->autos[i].tick < to && (!notes || notes[k->autos[i].pad])) g->a[g->na++] = k->autos[i];
+        if (k->autos[i].tick >= from && k->autos[i].tick < to && auto_picked(&k->autos[i], notes)) g->a[g->na++] = k->autos[i];
     return 0;
 }
 

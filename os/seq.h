@@ -42,6 +42,10 @@ struct seq_note {
 
 // Recorded fader moves: one sound parameter of one pad, at a tick. value is 0..127.
 enum { AUTO_VOL, AUTO_PAN, AUTO_CUTOFF, AUTO_RESO, AUTO_SEMI, AUTO_FINE, AUTO_PARAMS };
+// Recorded presses on the Track Mute page: a switch set on (value 1) or off (0) at a tick.
+// TMUTE and TSOLO sit on the track they switch (pad unused); PMUTE and PSOLO on the track
+// that was active, pad the pad of its program.
+enum { AUTO_TMUTE = 16, AUTO_TSOLO, AUTO_PMUTE, AUTO_PSOLO };
 
 struct seq_auto {
     uint32_t tick;
@@ -262,6 +266,9 @@ void seq_repeat_release(struct seq *s, int pad);
 void seq_drain(struct seq *s); // inserts what the audio thread recorded. Call every frame.
 // A fader move on the active track, while recording. 0 when it was recorded.
 int seq_record_auto(struct seq *s, int pad, int param, int value);
+// While recording: a Track Mute page switch (AUTO_TMUTE ..) set to `value` on `track`, its
+// value before was `was`. Caller holds the lock. Returns 1 when recorded.
+int seq_record_switch(struct seq *s, int track, int param, int pad, int value, int was);
 // In the current sequence's active track. param -1 means every parameter of the pad.
 int seq_auto_count(struct seq *s, int pad, int param);
 int seq_erase_autos(struct seq *s, int pad, int param);
