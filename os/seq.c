@@ -1064,6 +1064,7 @@ void seq_audio_block(void *ctx, struct engine *e, int frames) {
             b.done += (end - s->pos) / b.tpf;
             s->pos = end;
             if (s->pos >= 0) {
+                s->pos = s->count_from; // the bars counted, on from Now
                 s->mode = s->count_target;
                 if (s->sync_send) send1(s, 0xfa); // Start, on the first tick
                 s->zero_clock = clock + (long long)llround(b.done) - b.skipped; // where the sequence's first tick sounds
@@ -1141,7 +1142,8 @@ void seq_play(struct seq *s, int from_start) {
         } else if (target != SEQ_PLAYING && s->count_in) {
             s->count_target = target;
             s->mode = SEQ_COUNT_IN;
-            s->pos -= (double)seq_bar_ticks(q) * (s->count_bars < 1 ? 1 : s->count_bars);
+            s->count_from = s->pos; // counted in, it starts at Now
+            s->pos = -(double)seq_bar_ticks(q) * (s->count_bars < 1 ? 1 : s->count_bars);
         } else {
             s->mode = target;
             if (s->sync_send) send1(s, s->pos > 0 ? 0xfb : 0xfa); // Continue, or Start
@@ -1169,6 +1171,7 @@ void seq_play_count_in(struct seq *s, int bars) {
     s->rec_arm = REC_ARM_OFF;
     s->count_target = SEQ_PLAYING;
     s->mode = SEQ_COUNT_IN;
+    s->count_from = 0;
     // No bars: a count-in too short to click, so the start is still marked to the frame.
     s->pos = bars < 1 ? -0.001 : -(double)seq_bar_ticks(q) * bars;
     s->zero_seen = 0;
@@ -1262,7 +1265,7 @@ int seq_record_hit_late(struct seq *s, int note, int tune, int vel, int late_us)
                    pos >= -early;
     int recording = (s->mode == SEQ_RECORDING || s->mode == SEQ_OVERDUB) && pos >= 0;
     if ((recording || counting) && note >= 0 && note < 128) {
-        uint32_t tick = seq_correct(s, counting ? 0 : (uint32_t)pos, length);
+        uint32_t tick = seq_correct(s, counting ? (uint32_t)s->count_from : (uint32_t)pos, length);
         struct seq_note *n = insert_note(&q->track[s->track], tick);
         if (n) {
             n->note = (uint8_t)note;

@@ -8090,6 +8090,56 @@ static void test_layout_xl(const char *shot_dir) {
     CHECK(lcd_layout == LAYOUT_DEFAULT);
 }
 
+// The main page's Now: a field, the wheel seeks a beat, - and + a bar (stopped). SHIFT + PLAY
+// records from there, and a count-in drops in at Now, not at bar 1.
+static void test_now_seek(void) {
+    seq_fresh();
+    load_pad(0);
+    struct seq *sq = &os.seq;
+    sq->sequence[0].bars = 4;
+    sq->metronome = METRO_OFF;
+    os.screen = OS_MAIN;
+    os.cursor_play = 14; // Now
+    struct input in = blank();
+    frame(&in);
+    in.encoder = 2; // two beats
+    frame(&in);
+    CHECK((long)sq->pos == 2 * SEQ_PPQ);
+    in = blank();
+    tap(IN_PLUS); // a bar on
+    long bar = seq_bar_ticks(&sq->sequence[0]);
+    CHECK((long)sq->pos == bar + 2 * SEQ_PPQ);
+    tap(IN_MINUS);
+    tap(IN_MINUS);
+    tap(IN_MINUS); // not before the start
+    CHECK(sq->pos == 0);
+    in = blank();
+    in.encoder = 4 * 4 + 1; // past the end: the last tick
+    frame(&in);
+    CHECK((long)sq->pos == seq_length(&sq->sequence[0]) - 1);
+    sq->pos = bar * 2; // bar 3
+    // REC armed, counted in one bar: it drops in at bar 3 and records there.
+    sq->count_in = 1, sq->count_bars = 1, sq->count_wait = 0;
+    sq->rec_arm = REC_ARM_OVERDUB;
+    seq_play(sq, 0); // SHIFT + PLAY
+    CHECK(sq->mode == SEQ_COUNT_IN && sq->pos < 0 && sq->count_from == bar * 2);
+    for (int i = 0; i < 2000 && sq->mode == SEQ_COUNT_IN; i++) render(128);
+    CHECK(sq->mode == SEQ_OVERDUB && sq->pos >= bar * 2 && sq->pos < bar * 2 + SEQ_PPQ);
+    CHECK(seq_record_hit(sq, 0, 100) == 0);
+    const struct seq_track *k = &sq->sequence[0].track[0];
+    CHECK(k->count == 1 && k->notes[0].tick == (uint32_t)(bar * 2));
+    seq_stop(sq, 1);
+    // PLAY (not SHIFT) still starts at the beginning.
+    sq->count_in = 0, sq->rec_arm = REC_ARM_OFF;
+    sq->pos = bar;
+    seq_play(sq, 1);
+    CHECK(sq->pos == 0);
+    seq_stop(sq, 1);
+    os.cursor_play = 0;
+    engine_kill_all(&e);
+    for (int i = 0; i < 40; i++) render(128);
+}
+
 // Track Mute page presses while recording go into the sequence, with the state before them at
 // the start, and play back.
 static void test_mute_recording(void) {
@@ -11277,6 +11327,7 @@ int main(int argc, char **argv) {
     test_s600_engine();
     test_s600_automation();
     test_mute_recording();
+    test_now_seek();
     test_zoomed_knobs();
     test_loop_in_sequence();
     test_swing_tables();

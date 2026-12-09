@@ -20,6 +20,7 @@ enum {
     F_CE_TO_SEQ, F_CE_TO_TRK, F_CE_AT_BAR, F_CE_AT_BEAT, F_CE_AT_TICK, F_CE_MODE, F_CE_COPIES,
     F_CB_MODE, F_CB_SEQ, F_CB_FIRST, F_CB_LAST, F_CB_TO_SEQ, F_CB_BEFORE, F_CB_COPIES, F_CB_COUNT,
     F_O_ON, F_O_SRC, F_O_NOTE, F_O_SVOL, F_O_PAN, F_O_IVOL, F_O_OUT, F_O_FOLLOW, F_O_KEEP, F_O_TLEVEL, F_O_TPAN, F_O_LAYOUT,
+    F_NOW,
 };
 static void pan_text(int pan, char *b, size_t n);
 static void mixer_changed(struct os *s, int t);
@@ -62,6 +63,7 @@ static const struct field MAIN_FIELDS[] = {
     {F_SEQ, 3, 4}, {F_BPM, 4, 4}, {F_BARS, 4, 21}, {F_SIG_NUM, 5, 4}, {F_SIG_DEN, 5, 7}, {F_LOOP, 5, 15},
     {F_TRK, 7, 4}, {F_TYPE, 8, 5}, {F_ON, 8, 15}, {F_CHN, 9, 4}, {F_VEL, 9, 13}, {F_PGM, 9, 21},
     {F_TC_NOTE, -1, 0}, {F_CIN, -1, 0}, // Timing: and Count: on the MPC2000XL layout's main screen
+    {F_NOW, -1, 0},                       // on the rule under Track Data (draw_now)
 };
 #define MAIN_TRACK_FIELD 6
 #define MAIN_PGM_FIELD 11
@@ -190,6 +192,10 @@ static void value(struct os *s, int id, char *b, size_t n) {
     struct seq_track *k = &q->track[s->seq.track];
     int bar, beat, tick;
     switch (id) {
+    case F_NOW:
+        split(q, (long)s->seq.pos, &bar, &beat, &tick);
+        snprintf(b, n, "%03d.%02d.%02d", bar, beat, tick);
+        break;
     case F_SEQ:
         snprintf(b, n, "%2d-%.16s", s->seq.current + 1, seq_used(q) ? q->name : "(unused)");
         break;
@@ -366,6 +372,13 @@ static void change(struct os *s, int id, int d, int fine) {
     struct seq_sequence *q = current(s);
     struct seq_track *k = &q->track[sq->track];
     switch (id) {
+    case F_NOW: { // stopped: a beat a turn, a tick fine, a bar with - and +. SHIFT + PLAY starts here.
+        if (sq->mode != SEQ_STOPPED) break;
+        long length = seq_length(q), at = sq->pos > 0 ? (long)sq->pos : 0;
+        at = (long)move_ticks(q, (uint32_t)at, fine == 2 ? 0 : fine ? 2 : 1, d);
+        sq->pos = at >= length ? length - 1 : at;
+        break;
+    }
     case F_SEQ: {
         int target = clampi((sq->next >= 0 ? sq->next : sq->current) + d, 0, SEQ_COUNT - 1);
         // While playing, the next sequence waits for the end of this one, as on the MPC3000.
@@ -628,7 +641,8 @@ static void edit_fields(struct os *s, const struct input *in, const struct field
     for (int k = 0; k < abs(moves); k++) move_cursor(s, f, n, cursor, moves < 0 ? -1 : 1);
     int wheel = keep ? in->encoder : os_wheel_value(s, in), pm = input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (wheel) change(s, f[*cursor].id, wheel, os_wheel_fine(s, in));
-    if (pm) change(s, f[*cursor].id, pm, f[*cursor].id == F_BPM); // - and + on BPM: a tenth at a time
+    // - and + on BPM: a tenth at a time; on Now: a bar
+    if (pm) change(s, f[*cursor].id, pm, f[*cursor].id == F_BPM ? 1 : f[*cursor].id == F_NOW ? 2 : 0);
 }
 
 static const char *status_text(const struct seq *sq) {
@@ -651,6 +665,8 @@ static void draw_now(struct os *s, struct ui *u) {
     char line[32];
     snprintf(line, sizeof line, "Now:%03d.%02d.%02d", bar, beat, tick);
     lcd_rule(u, 10, line); // right under the track data
+    if (MAIN_FIELDS[s->cursor_play].id == F_NOW) // the cursor on it: the wheel moves it
+        lcd_inverse(u, (LCD_COLS - (int)strlen(line) - 2) / 2 + 5, 10, line + 4);
     double seconds = s->seq.pos > 0 ? s->seq.pos / SEQ_PPQ * 600.0 / q->tempo10 : 0;
     long frames = (long)(seconds * 30.0); // 30 frames per second, as on the MPC3000's clock
     snprintf(line, sizeof line, "(%02ld:%02ld:%02ld:%02ld)", frames / 108000 % 100, frames / 1800 % 60, frames / 30 % 60,
@@ -670,9 +686,9 @@ static void draw_now(struct os *s, struct ui *u) {
 static const struct field MAIN_XL[COUNT(MAIN_FIELDS)] = {
     {F_SEQ, 2, 3}, {F_BPM, 5, 3}, {F_BARS, 7, 20}, {F_SIG_NUM, 5, 19}, {F_SIG_DEN, 5, 22}, {F_LOOP, 7, 7},
     {F_TRK, 9, 3}, {F_TYPE, 11, 3}, {F_ON, 10, 4}, {F_CHN, 11, 8}, {F_VEL, 12, 20}, {F_PGM, 10, 18},
-    {F_TC_NOTE, 6, 8}, {F_CIN, 6, 20},
+    {F_TC_NOTE, 6, 8}, {F_CIN, 6, 20}, {F_NOW, 3, 4},
 };
-static const int MAIN_XL_ORDER[] = {0, 1, 3, 4, 12, 13, 5, 2, 6, 8, 11, 7, 9, 10};
+static const int MAIN_XL_ORDER[] = {0, 14, 1, 3, 4, 12, 13, 5, 2, 6, 8, 11, 7, 9, 10};
 static const struct label MAIN_XL_LABELS[] = {
     {2, 0, "Sq:"}, {5, 1, "\x01:"}, {5, 8, "(SEQ)"}, {5, 14, "Tsig:"}, {5, 21, "/"}, {6, 1, "Timing:"},
     {6, 14, "Count:"}, {7, 1, "Loop:"}, {7, 14, "Bars:"}, {9, 0, "Tr:"}, {10, 1, "ON:"}, {10, 14, "Pgm:"},
@@ -699,8 +715,7 @@ static void draw_main_xl(struct os *s, struct ui *u, int shifted) {
     int bar, beat, tick;
     split(q, (long)s->seq.pos, &bar, &beat, &tick);
     char b[40];
-    snprintf(b, sizeof b, "Now:%03d.%02d.%02d", bar, beat, tick);
-    lcd_text(u, 0, 3, b);
+    lcd_text(u, 0, 3, "Now:"); // its value a field (F_NOW)
     if (s->seq.next >= 0) { // a sequence change waiting: which one, beside the counter, only then
         const struct seq_sequence *n = &s->seq.sequence[s->seq.next];
         if (seq_used(n)) snprintf(b, sizeof b, "Next:%02d-%.4s", s->seq.next + 1, n->name);

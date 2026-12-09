@@ -137,6 +137,7 @@ struct seq {
     int mute_next;     // Track Mute NEXT NOTE (Additional Settings 2): a mute lets the sound end, an unmute waits for the next note
     int shift_later, shift_ticks;
     int mode, count_target;
+    double count_from; // where a count-in drops in: the Now it started from (SHIFT + PLAY), else 0
     double pos;  // ticks into the sequence, negative during the count-in
     double abs;  // ticks since start-up, for note lengths
     int missed;  // audio frames skipped while the UI held the lock

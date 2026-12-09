@@ -213,6 +213,7 @@
 
 <h2>The Main Page</h2>
 <p><span class="key">SEQ</span> opens the main page: <strong>Play/Record</strong> at the top (sequence, tempo, bars, time signature, loop) and <strong>Track Data</strong> under it (track, type, on/off, MIDI channel, velocity %, program). The <span class="lcd">Now:</span> line shows the position as bar.beat.tick.</p>
+<p><strong>Now</strong> is a field too: move the cursor onto it (it is last after Pgm; on the 2000XL layout, after the sequence). Stopped, the wheel moves it a beat at a time (a tick at a time turned fine), and <span class="key">&minus;</span> and <span class="key">+</span> a bar. <span class="key">PLAY</span> still starts at the beginning; <span class="key">SHIFT + PLAY</span> starts at Now, so with <span class="key">SEQ REC</span> armed it records from there.</p>
 <p>The knobs are labelled at the bottom: <span class="key">K1</span> the track, <span class="key">K2</span> the tempo (whole BPM), <span class="key">K3</span> the track&rsquo;s program. The slider steps through the tracks. <span class="key">B1</span> turns the track on or off; <span class="key">B2</span> and <span class="key">B3</span> step to the track before and after. <span class="key">SHIFT + B3</span> opens Copy Sequence (Chapter 6). Hold <span class="key">SHIFT</span> and the key labels change to show these: B2 reads <span class="lcd">&lt;Rename&gt;</span>, B3 <span class="lcd">&lt;Copy&gt;</span>.</p>
 <h3>Renaming</h3>
 <p>Put the cursor on <strong>Seq</strong>, <strong>Trk</strong> or <strong>Pgm</strong> and press <span class="key">SHIFT + B2</span> to rename the sequence, the track or the track&rsquo;s program. The wheel sets the highlighted letter, <span class="key">&minus;</span> and <span class="key">+</span> move along the name (up to 16 letters), <span class="key">ERASE</span> takes out a letter and <span class="key">SHIFT + ERASE</span> the whole name, <span class="key">B3 &lt;OK&gt;</span> keeps it and <span class="key">B1 &lt;Cancel&gt;</span> leaves the old name. A MIDI track&rsquo;s Pgm is a program number, so it has no name to change.</p>
@@ -223,7 +224,7 @@
 <ol>
   <li>Choose the sequence and the track to record on, on the main page.</li>
   <li>Press <span class="key">SEQ REC</span> to arm a recording mode (see below). The light flashes while armed, and the display shows the mode.</li>
-  <li>Press <span class="key">PLAY</span>. If Count-in is on, the count-in comes first. (Pressed again while only playing, PLAY starts the sequence over from the start; the notes sounding stop first.)</li>
+  <li>Press <span class="key">PLAY</span> to record from the beginning, or set <strong>Now</strong> and press <span class="key">SHIFT + PLAY</span> to record from there. If Count-in is on, the count-in comes first, and the recording starts where you chose. (Pressed again while only playing, PLAY starts the sequence over from the start; the notes sounding stop first.)</li>
   <li>Play the pads, or a MIDI keyboard. Each note goes onto the active track, placed by Timing Correct (Chapter 4), with its velocity and how long you held it.</li>
   <li>Press <span class="key">STOP</span>. <span class="key">SHIFT + &minus;</span> undoes the whole recording.</li>
 </ol>
