@@ -383,7 +383,7 @@ static const struct {
      "are set from that one press.\n"
      "The bottom line shows what the pedal last sent, to check it is getting through.\f"
      "Tempo Source: SEQUENCE (to start): each sequence plays at its own BPM. MASTER: every "
-     "sequence plays at Master BPM, set here or with the main page's BPM (it shows (MST)); "
+     "sequence plays at Master BPM, set here or with the main page's BPM (it reads (MST)); "
      "change it while playing.\f"
      "<CC>: Mixer CC, the mixer under MIDI CC.\n"
      "<Notes>: the note each pad sends and answers to. <Learn> on either listens for one."},

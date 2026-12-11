@@ -8317,6 +8317,10 @@ static void test_v22a(const char *shot_dir) {
     CHECK(seq_tempo(sq) == 1000);
     *seq_tempo_ref(sq) = 1100;
     CHECK(sq->master10 == 1100 && sq->sequence[1].tempo10 == 1500);
+    os.screen = OS_MAIN;
+    in = blank();
+    frame(&in);
+    if (shot_dir) write_shot(shot_dir, "main_mst");
     os.screen = OS_MIDI, os.cursor_midi = 6;
     in = blank();
     frame(&in);

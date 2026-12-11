@@ -68,7 +68,7 @@ static const struct field MAIN_FIELDS[] = {
 #define MAIN_TRACK_FIELD 6
 #define MAIN_PGM_FIELD 11
 static const struct label MAIN_LABELS[] = {
-    {3, 0, "Seq:"}, {4, 0, "BPM:"}, {4, 10, "(SEQ)"}, {4, 16, "Bars:"}, {5, 0, "Sig:"}, {5, 6, "/"},
+    {3, 0, "Seq:"}, {4, 0, "BPM:"}, {4, 16, "Bars:"}, {5, 0, "Sig:"}, {5, 6, "/"},
     {5, 10, "Loop:"}, {7, 0, "Trk:"}, {8, 0, "Type:"}, {8, 12, "On:"}, {9, 0, "Chn:"}, {9, 8, "Vel%:"},
     {9, 17, "Pgm:"},
 };
@@ -693,7 +693,7 @@ static const struct field MAIN_XL[COUNT(MAIN_FIELDS)] = {
 };
 static const int MAIN_XL_ORDER[] = {0, 14, 1, 3, 4, 12, 13, 5, 2, 6, 8, 11, 7, 9, 10};
 static const struct label MAIN_XL_LABELS[] = {
-    {2, 0, "Sq:"}, {5, 1, "\x01:"}, {5, 8, "(SEQ)"}, {5, 14, "Tsig:"}, {5, 21, "/"}, {6, 1, "Timing:"},
+    {2, 0, "Sq:"}, {5, 1, "\x01:"}, {5, 14, "Tsig:"}, {5, 21, "/"}, {6, 1, "Timing:"},
     {6, 14, "Count:"}, {7, 1, "Loop:"}, {7, 14, "Bars:"}, {9, 0, "Tr:"}, {10, 1, "ON:"}, {10, 14, "Pgm:"},
     {11, 1, "S:"}, {11, 7, ":"}, {12, 14, "Velo%:"},
 };
@@ -731,7 +731,7 @@ static void draw_main_xl(struct os *s, struct ui *u, int shifted) {
     lcd_box(u, 0, 4 * CELL_H + 6, UI_W, 9 * CELL_H);
     lcd_dotted(u, 4, 8 * CELL_H + 7, UI_W - 8);
     for (int i = 0; i < COUNT(MAIN_XL_LABELS); i++) lcd_text(u, MAIN_XL_LABELS[i].col, MAIN_XL_LABELS[i].row, MAIN_XL_LABELS[i].text);
-    if (s->seq.tempo_master) lcd_text(u, 8, 5, "(MST)"); // Tempo Source MASTER
+    lcd_text(u, 8, 5, s->seq.tempo_master ? "(MST)" : "(SEQ)"); // Tempo Source: the sequence's BPM or the master's
     if (k->type != TRACK_MIDI) { // the drum track's program, by name, as the XL shows it after S:
         snprintf(b, sizeof b, "%.12s", s->programs[k->kit].name);
         lcd_text(u, 1, 12, b);
@@ -1110,7 +1110,7 @@ void seq_screen_frame(struct os *s, struct ui *u, const struct input *in) {
         lcd_rule(u, TITLE_ROW, "Play/Record");
         lcd_rule(u, 6, "Track Data");
         draw_labels(u, MAIN_LABELS, COUNT(MAIN_LABELS));
-        if (sq->tempo_master) lcd_text(u, 10, 4, "(MST)"); // Tempo Source MASTER: the BPM is the master's
+        lcd_text(u, 10, 4, sq->tempo_master ? "(MST)" : "(SEQ)"); // Tempo Source: the sequence's BPM or the master's
         draw_fields(s, u, MAIN_FIELDS, COUNT(MAIN_FIELDS), s->cursor_play);
         draw_now(s, u);
     }
