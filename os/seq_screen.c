@@ -1516,7 +1516,7 @@ static void draw_knob(struct ui *u, int cx, int cy, int r, double turn, int fill
 // a triangle under it when selected, the name written downwards (A, 0, 1), its fader beside
 // the name (dotted when muted), and a line between strips. In LCD dots, 10 wide.
 #define STRIP 10
-#define STRIP_TOP (50 + XL_DROP / 2) // dots down: the track's settings and its EQ above (lower on the 2000XL layout)
+#define STRIP_TOP (58 + XL_DROP / 2) // dots down: the track's settings, sends or EQ above (lower on the 2000XL layout)
 static void draw_strip(struct ui *u, int i, int track, const struct seq_track *k, int selected) {
     int x0 = (i * STRIP) * 2, y0 = STRIP_TOP * 2;
 #define DOT(x, y) lcd_dot(u, x0 + (x) * 2, y0 + (y) * 2, LCD_FG)
@@ -1549,7 +1549,22 @@ static void draw_strip(struct ui *u, int i, int track, const struct seq_track *k
 
 void seq_mixer_frame(struct os *s, struct ui *u, const struct input *in) {
     struct seq *sq = &s->seq;
-    if (s->mixer_ask) { // Shift + B1 <Reset EQ>: every track's EQ back to flat, once confirmed
+    int bus_view = s->fx_routing == ROUTE_RACK && !s->mixer_eq; // SIMPLE, K1-K3 on the buses
+    if (s->mixer_ask && bus_view) { // Shift + B1 <Reset Bus>: every track's bus sends back to 0, once confirmed
+        if (input_down(in, IN_B3)) {
+            os_undo_save(s, "Reset Send");
+            pthread_mutex_lock(&sq->lock);
+            unsigned char zero[ENGINE_SENDS];
+            memset(zero, 0, sizeof zero);
+            for (int i = 0; i < SEQ_TRACKS; i++) memset(current(s)->track[i].send, 0, sizeof current(s)->track[i].send);
+            pthread_mutex_unlock(&sq->lock);
+            for (int i = 0; i < SEQ_TRACKS; i++) rack_track_sends(s, i + 1, zero);
+            os_toast(s, u, "Sends reset on every track");
+            s->mixer_ask = 0;
+        } else if (input_down(in, IN_B1)) {
+            s->mixer_ask = 0;
+        }
+    } else if (s->mixer_ask) { // Shift + B1 <Reset EQ>: every track's EQ back to flat, once confirmed
         if (input_down(in, IN_B3)) {
             os_undo_save(s, "Reset EQ");
             pthread_mutex_lock(&sq->lock);
@@ -1564,6 +1579,9 @@ void seq_mixer_frame(struct os *s, struct ui *u, const struct input *in) {
         } else if (input_down(in, IN_B1)) {
             s->mixer_ask = 0;
         }
+    } else if (input_down(in, IN_B3) && !in->shift && s->fx_routing == ROUTE_RACK) { // SIMPLE <EQ>: K1-K3 the EQ, or the sends
+        s->mixer_eq = !s->mixer_eq;
+        for (int i = 0; i < 3; i++) s->knob_caught[i] = 0;
     } else if (input_down(in, IN_B3) && !in->shift) { // <FX>: the FX Sends page (Track/Mixer effects)
         sends_open(s);
         ui_wake(u, 1);
@@ -1625,7 +1643,17 @@ void seq_mixer_frame(struct os *s, struct ui *u, const struct input *in) {
     }
     if (changed) mixer_changed(s, t);
     const char *band = 0;
-    for (int b = 0; b < 3; b++) { // K1-K3: the EQ's low, mid and high gains, caught like the slider
+    int sends = s->fx_routing == ROUTE_RACK && !s->mixer_eq, send_changed = -1; // SIMPLE: K1-K3 send to buses A-C
+    for (int b = 0; sends && b < RACK_BUSES; b++) {
+        if (!in->knob_moved[b]) continue;
+        int last = s->knob_last[b], now = in->knob[b], at = k->send[b] * 127 / 100;
+        s->knob_last[b] = now;
+        int pos = os_knob_take(s, &s->knob_caught[b], last, now, at);
+        if (pos >= 0) k->send[b] = (unsigned char)(pos * 100 / 127), send_changed = b;
+    }
+    unsigned char send[ENGINE_SENDS];
+    memcpy(send, k->send, sizeof send);
+    for (int b = 0; !sends && b < 3; b++) { // K1-K3: the EQ's low, mid and high gains, caught like the slider
         if (!in->knob_moved[b]) continue;
         int *g = b == 0 ? &k->eq.lg : b == 1 ? &k->eq.mg : &k->eq.hg, max = eq_gain_max(k->eq.type);
         int at = (*g + max) * 127 / (2 * max), last = s->knob_last[b], now = in->knob[b];
@@ -1644,7 +1672,7 @@ void seq_mixer_frame(struct os *s, struct ui *u, const struct input *in) {
         lcd_text(u, 0, KEY_ROW, "<No>");
         lcd_text(u, 21, KEY_ROW, "<Yes>");
     } else if (in->shift) {
-        lcd_text(u, 0, KEY_ROW, "<Reset EQ>");
+        lcd_text(u, 0, KEY_ROW, bus_view ? "<Reset Send>" : "<Reset EQ>");
         if (s->midi.mixer_cc) lcd_inverse(u, 11, KEY_ROW, "<MIDI CC>");
         else lcd_text(u, 11, KEY_ROW, "<MIDI CC>");
         lcd_text(u, 20, KEY_ROW, "<EQ>");
@@ -1653,7 +1681,9 @@ void seq_mixer_frame(struct os *s, struct ui *u, const struct input *in) {
         else lcd_text(u, 0, KEY_ROW, "<Mute>");
         if (k->solo) lcd_inverse(u, 9, KEY_ROW, "<Solo>");
         else lcd_text(u, 9, KEY_ROW, "<Solo>");
-        lcd_text(u, 21, KEY_ROW, "<FX>");
+        if (s->fx_routing != ROUTE_RACK) lcd_text(u, 21, KEY_ROW, "<FX>");
+        else if (s->mixer_eq) lcd_inverse(u, 21, KEY_ROW, "<EQ>");
+        else lcd_text(u, 21, KEY_ROW, "<EQ>");
     }
     // On the 2000XL layout everything under the tabs sits XL_DROP lower; DEFAULT as it was.
     int dy = XL_DROP;
@@ -1662,32 +1692,60 @@ void seq_mixer_frame(struct os *s, struct ui *u, const struct input *in) {
     if (k->type == TRACK_MIDI) snprintf(line, sizeof line, "Pgm:%d", k->program);
     else snprintf(line, sizeof line, "Pgm:%02d", k->kit + 1);
     lcd_text_y(u, 19, CELL_H + dy, line);
-    // The EQ: a knob for each band, its pointer at the gain, the frequency under it.
+    // The EQ: a knob for each band, its pointer at the gain, the band and its frequency under it.
     int hz[3] = {q.lf, q.mf, q.type == EQ_1073 ? 12000 : q.hf}, gain[3] = {q.lg, q.mg, q.hg}, max = eq_gain_max(q.type);
+    static const char *const BAND[3] = {"LO", "MID", "HI"};
     for (int b = 0; b < 3; b++) {
         int cx = 22 + b * 56;
-        draw_knob(u, cx, 24 + dy / 2, 5, q.on ? (double)gain[b] / max : 0, 0);
-        eq_freq_text(hz[b], f, sizeof f);
-        int len = (int)strlen(f), col = (cx * 2 - LCD_X) / CELL_W - len / 2;
-        lcd_text_y(u, col < 0 ? 0 : col, 4 * CELL_H + dy, f);
+        char name[8];
+        if (sends) { // the sends instead: each knob at its level, the bus and level under it
+            draw_knob(u, cx, 24 + dy / 2, 5, send[b] / 50.0 - 1, 0);
+            // In the small font, three lines in the space of two: the bus, its level, its effect.
+            char fxn[24];
+            int ft = atomic_load(&s->rack.type[b][0]);
+            snprintf(name, sizeof name, "SEND %c", 'A' + b);
+            snprintf(f, sizeof f, "%d", send[b]);
+            snprintf(fxn, sizeof fxn, "%.18s", ft > FX_OFF ? fx_name(ft) : "OFF");
+            const char *ln[3] = {name, f, fxn};
+            for (int i = 0; i < 3; i++) {
+                int x = cx * 2 - (int)strlen(ln[i]) * 3;
+                lcd_small_text(u, x < 0 ? 0 : x, 65 + dy + i * 11, ln[i], LCD_FG);
+            }
+            continue;
+        } else {
+            draw_knob(u, cx, 24 + dy / 2, 5, q.on ? (double)gain[b] / max : 0, 0);
+            snprintf(name, sizeof name, "%s", BAND[b]);
+            eq_freq_text(hz[b], f, sizeof f);
+            const char *ln[2] = {name, f}; // small, as the sends: the band, its frequency
+            for (int i = 0; i < 2; i++) {
+                int x = cx * 2 - (int)strlen(ln[i]) * 3;
+                lcd_small_text(u, x < 0 ? 0 : x, 68 + dy + i * 12, ln[i], LCD_FG);
+            }
+        }
     }
-    if (!q.on) lcd_text_y(u, 22, 2 * CELL_H + dy, "OFF");
+    if (!q.on && !sends) lcd_text_y(u, 22, 2 * CELL_H + dy, "OFF");
     pan_text(k->pan, pan, sizeof pan);
-    char chn[8];
-    if (k->channel > 0) snprintf(chn, sizeof chn, "%d", k->channel);
-    else snprintf(chn, sizeof chn, "OFF");
-    snprintf(line, sizeof line, "Level:%3d Pan:%-3s Chn:%s", k->level, pan, chn);
-    lcd_text_y(u, 0, 5 * CELL_H + dy, line);
+    snprintf(line, sizeof line, "Level:%3d Pan:%-3s", k->level, pan);
+    lcd_text_y(u, 0, 98 + dy, line);
     for (int i = 0; i < 16; i++) {
         int track = s->bank * 16 + i;
         if (track >= SEQ_TRACKS) break;
         draw_strip(u, i, track, &current(s)->track[track], track == t);
     }
-    if (s->mixer_ask) {
+    if (s->mixer_ask && bus_view) {
+        lcd_inverse(u, 0, 2, " Reset the sends A-C on   ");
+        lcd_inverse(u, 0, 3, " every track to 0?        ");
+    } else if (s->mixer_ask) {
         lcd_inverse(u, 0, 2, " Reset the EQ on every    ");
         lcd_inverse(u, 0, 3, " track to flat?           ");
     }
     pthread_mutex_unlock(&sq->lock);
+    if (send_changed >= 0) {
+        rack_track_sends(s, t + 1, send);
+        char g[16];
+        snprintf(g, sizeof g, "Send %c %d", 'A' + send_changed, send[send_changed]);
+        os_toast(s, u, g);
+    }
     if (eq_changed) {
         os_eq_push(s, t);
         char g[16];

@@ -6,6 +6,7 @@
 #include "lcd.h"
 #include "os.h"
 #include "helper_sprite.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -84,8 +85,11 @@ static const struct {
      "Sixteen tracks a bank. Pick a track: a pad (its strip in this bank), or - and + (the "
      "track before or after, on into the next bank). PAD BANK: the next sixteen.\n"
      "Slider: level (it takes over once it reaches the value). Wheel: pan.\n"
-     "B1 Mute.\nB2 Solo.\nB3 FX Sends: each track's sends to the Track/Mixer effects. There, "
-     "Shift+B3: the channel's Insert Effects.\f"
+     "B1 Mute.\nB2 Solo.\n"
+     "FX Routing SIMPLE (the default): K1-K3 send the track to sends A, B and C (set "
+     "on the Effects page, KNOB FX). B3 <EQ>: K1-K3 are the EQ instead; again: the sends.\n"
+     "Shift+B1: on the sends, Reset Send (every track's sends to 0); on the EQ, Reset EQ.\n"
+     "CLASSIC: K1-K3 the EQ; B3 FX Sends, and there Shift+B3 the Insert Effects.\f"
      "Hidden keys:\n"
      "Shift+B1 Reset EQ.\n"
      "Shift+B2 MIDI CC on/off.\n"
@@ -396,10 +400,27 @@ static const struct {
      "Octave), or SCALE (a scale from its Root and Octave; 35 scales). <Apply> sets them."},
     {OS_PRINT, -1, "Print Effects",
      "One effect printed onto a pad's sound: reverb on a snare, delay on a hat.\n"
-     "Category, then Effect. K1-K3 its controls. Tail: AUTO or a time.\f"
-     "<Play> hears it first. <Print> replaces the pad's sound; the original stays in memory "
+     "CATEGORY (ASR-10 first), then EFFECT. K1-K3 the controls shown, the slider the one under "
+     "the cursor. SHIFT + B2 / B3: the controls' pages. TAIL: AUTO or a time.\f"
+     "<PLAY> hears it first. <PRINT> replaces the pad's sound; the original stays in memory "
      "and Shift + - undoes it.\n"
      "Tip: the EQ category has curves for kick, snare, hats, claps, toms and 808s."},
+    {OS_INFX, 1, "Effects",
+     "FX Routing SIMPLE. KNOB FX again: TRACK/SEND, INSERT, INPUT in turn.\n"
+     "TRACK/SEND: the effect on each of sends A, B and C. Send tracks to them on the mixer: "
+     "K1, K2, K3. B3 <MIXER> goes there.\n"
+     "INSERT: eight rows, per track or per pad (turn the TRACK / PAD head). A track or pad on "
+     "the left (one may have several rows; they run top to bottom), its effect on the right. "
+     "Per pad: hit a pad with the cursor on a row to give it that pad.\f"
+     "INPUT: up to three effects on the input, heard and recorded. FX turns them on; IN "
+     "picks the input.\n"
+     "On a row: CATEGORY picks the kind (ASR-10 first), the wheel on the row the effect, "
+     "K1-K3 its controls, the slider the one under the cursor.\n"
+     "<PAGE>, or SHIFT + B2 / B3: the next three controls.\n"
+     "B1 <CLEAR>: the row, once you say yes.\n"
+     "More than one reverb on the inserts asks first: it is allowed, but costs CPU.\n"
+     "The nine-effect pages with presets: FX Routing CLASSIC, Additional Settings.\n"
+     "ASR-10 Look OFF (Additional Settings): these pages in the MPC's colours, not purple."},
     {OS_INFX, -1, "Input Effects",
      "Nine effects, used three ways (Type). They start off and empty at power-on.\n"
      "INPUT: a chain on the input, heard and recorded.\n"
@@ -434,7 +455,7 @@ static const struct {
      "B3 <Add>: an insert at the end of this track's chain (an EQ to start). B2 <Remove>: the "
      "one shown.\f"
      "Insert slots: there are 8, shared by every track. Each effect uses as many as it costs "
-     "to run, shown after its name, e.g. ASR HALL (4):\n"
+     "to run, shown after its name, e.g. MPC HALL (4):\n"
      "1 slot: EQs, compressors, the gate, most drives, the Juno chorus, flanger, wahs, the "
      "speaker.\n"
      "2 slots: amps, phasers, the Uni-Vibe, delays, the Vinyl Sim, the MFC42.\n"
@@ -442,7 +463,7 @@ static const struct {
      "So a reverb takes 4 of the 8 at once (Slots: 4/8 used): two reverbs fill them all; one "
      "reverb leaves room for an amp and two EQs. The bottom line shows what the one shown uses "
      "and what is left.\n"
-     "An effect that does not fit is not taken: it says what it needs, e.g. ASR HALL needs 4 "
+     "An effect that does not fit is not taken: it says what it needs, e.g. MPC HALL needs 4 "
      "slots: 3 left. Remove one, or choose a lighter effect.\f"
      "Why slots: every insert runs all the time, live. The slots cap what the inserts can "
      "cost, whatever is chosen. (Many heavy voices and sends add load of their own.)\n"
@@ -502,6 +523,8 @@ static const struct {
      "INTELL: splices chosen by the sound; QUAL how many samples go in or out at a time, WIDTH "
      "the crossfade. 90 and 90 suit most things. <GO> puts it on the pad."},
     {OS_PREFS, -1, "Additional Settings",
+     "Three pages (B3), by category. 1: Lights and Screen, Sequencer, Knobs and Wheel. "
+     "2: Recording Starts With, Sampling. 3: USB Audio, Effects.\n"
      "Button lights: red, white, pink or off. Pad lights: blue, red, white or off; lit pads dim "
      "while pressed, more with pressure.\n"
      "Pad Thresh: the lightest pad hit that counts (1-60, 30 to start). Raise it if pads "
@@ -513,8 +536,7 @@ static const struct {
      "swing 50, 54, 58, 63, 67, 71, as measured from SP-1200 grooves.\n"
      "Start BPM, Start Bars, Start TC and Start Swing: the tempo, the length of every "
      "sequence, Timing Correct and swing the MPC 600 S starts with at power-on.\f"
-     "B3 <Page 2>:\n"
-     "Loop Conv (Live Loop Conversion): IMMEDIATE converts a Live Looper take while its pass "
+          "Loop Conv (Live Loop Conversion): IMMEDIATE converts a Live Looper take while its pass "
      "is recorded, so it drops in at its own rate and bits a few ms after the pass. AFTER 1ST "
      "LOOP drops the take in as recorded (44.1k, 16-bit) and converts it while it plays: the "
      "converted one takes over from the next pass. Good for longer takes.\n"
@@ -538,7 +560,7 @@ static const struct {
      "ends of its travel.\n"
      "Track Mute: NEXT NOTE (to start): a mute lets the sound end, an unmute waits for the "
      "track's next note. AT ONCE: a mute or unmute is heard at once.\f"
-     "Page 3. Outs to DAW: ON (to start): with USB Indiv Out on, what is on each output (mono or a "
+     "Outs to DAW (page 3): ON (to start): with USB Indiv Out on, what is on each output (mono or a "
      "pair, and its name) goes to the computer over USB MIDI, when it changes and at each Start. "
      "LA DAW names its tracks from it. OFF: nothing extra is sent.\n"
      "Wheel Turn: VALUE (to start): the turn changes the value, SHIFT + turn moves the cursor "
@@ -582,8 +604,10 @@ static const struct {
 
 static int section_of(const struct os *s, int screen) {
     for (int i = 0; i < NHELP; i++)
-        if (HELP[i].screen == screen &&
-            (HELP[i].record_page < 0 || HELP[i].record_page == (screen == OS_MULTI ? s->multi_page : s->record_page)))
+        if (screen == OS_INFX) { // SIMPLE's Effects page (1) or CLASSIC's
+            if (HELP[i].screen == screen && HELP[i].record_page == (s->fx_routing == ROUTE_RACK ? 1 : -1)) return i;
+        } else if (HELP[i].screen == screen &&
+                   (HELP[i].record_page < 0 || HELP[i].record_page == (screen == OS_MULTI ? s->multi_page : s->record_page)))
             return i;
     return -1;
 }
@@ -733,19 +757,29 @@ void help_frame(struct os *s, struct ui *u, const struct input *in) {
     int d = in->encoder;
     if (d) s->help_page = s->help_page + d < 0 ? 0 : s->help_page + d >= np ? np - 1 : s->help_page + d;
     if (s->help_page >= np) s->help_page = np - 1;
-    if (s->help_page > 0) lcd_text(u, 0, KEY_ROW, "<Prev>");
-    if (s->help_page + 1 < np) lcd_text(u, 20, KEY_ROW, "<Next>");
-    lcd_text(u, 10, KEY_ROW, "<Exit>");
+    int asr = lcd_look == LOOK_ASR; // an ASR-10 page's help: its look, its keys and heading in capitals
+    if (s->help_page > 0) lcd_text(u, 0, KEY_ROW, asr ? "<PREV>" : "<Prev>");
+    if (s->help_page + 1 < np) lcd_text(u, 20, KEY_ROW, asr ? "<NEXT>" : "<Next>");
+    lcd_text(u, 10, KEY_ROW, asr ? "<EXIT>" : "<Exit>");
     char title[48];
     snprintf(title, sizeof title, "Help:%s %d/%d", HELP[sec].title, s->help_page + 1, np);
-    lcd_rule(u, TITLE_ROW, title);
+    if (asr) {
+        for (char *c = title; *c; c++) *c = (char)toupper((unsigned char)*c);
+        int n = (int)strlen(title), col = n < LCD_COLS ? (LCD_COLS - n) / 2 : 0;
+        for (int c = 0; c < LCD_COLS; c++)
+            if (c < col - 1 || c > col + n) lcd_char(u, c, TITLE_ROW, '=', LCD_FG);
+        lcd_text(u, col, TITLE_ROW, title);
+    } else {
+        lcd_rule(u, TITLE_ROW, title);
+    }
     const struct help_page *pg = &pages[s->help_page];
     for (int i = 0; i < pg->n; i++) {
         if (pg->small) lcd_small_text(u, LCD_X, SMALL_Y + i * 10, pg->line[i], LCD_FG);
         else lcd_text(u, 0, 3 + i, pg->line[i]);
     }
     draw_helper(u, clock_ms(u));
-    lcd_rule(u, BOTTOM_ROW, 0);
+    if (asr) for (int c = 0; c < LCD_COLS; c++) lcd_char(u, c, BOTTOM_ROW, '=', LCD_FG);
+    else lcd_rule(u, BOTTOM_ROW, 0);
     ui_wake(u, 140); // she keeps moving
 }
 

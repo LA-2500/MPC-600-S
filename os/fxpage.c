@@ -7,6 +7,8 @@
 // vintage keys start it off. The chain is kept on the card with the settings.
 #include "lcd.h"
 #include "os.h"
+#include "seq_screen.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,13 +53,28 @@ static void draw_field(struct ui *u, int col, int row, const char *v, int on) {
     else lcd_text(u, col, row, b);
 }
 
+// The Effects page's drawing helpers (defined with it), used by Print Effects too.
+#define SMALL_W 6
+static int col_x(int col);
+static void small(struct ui *u, int x, int y, const char *t);
+static void small_right(struct ui *u, int y, const char *t);
+static void field_y(struct ui *u, int col, int y, const char *t, int on);
+static void text_y(struct ui *u, int col, int y, const char *t);
+static void key_cap(struct ui *u, int col, const char *t);
+static void hline(struct ui *u, int x, int y, int w);
+
 // ---- Print Effects ----
 
 enum { P_CAT, P_FX, P_1, P_2, P_3, P_TAIL, P_PAD, P_FIELDS };
 
 static void print_set_type(struct os *s, int type) {
     s->print_type = type;
-    for (int i = 0; i < 3; i++) s->print_p[i] = fx_param_default(type, i);
+    s->print_page = 0;
+    for (int i = 0; i < FX_PARAMS; i++) s->print_p[i] = fx_param_default(type, i);
+    if (fx_is_asr(type)) { // its first variation, as the ASR-10 loads it
+        knobs_free(s);
+        return;
+    }
     // A printed sound starts with a short tail: reverbs at a third of their Decay, delays
     // with fewer repeats. The controls still reach as long as on Input Effects.
     int c = fx_cat_of(type);
@@ -67,10 +84,13 @@ static void print_set_type(struct os *s, int type) {
     knobs_free(s);
 }
 
+static int ecat_of(int type);
+
 void print_open(struct os *s) {
     if (s->screen != OS_PRINT && s->screen != OS_INFX) s->print_return = s->screen;
     s->screen = OS_PRINT;
     s->cursor_print = 0;
+    s->print_cat = s->print_type > FX_OFF && s->print_type < FX_COUNT ? ecat_of(s->print_type) : 0; // CATEGORY starts on the effect's
     knobs_free(s);
 }
 
@@ -89,7 +109,7 @@ static struct sample *print_render(struct os *s, const char **why) {
     }
     struct fx *f = s->print_fx;
     fx_set(f, s->print_type);
-    for (int i = 0; i < 3; i++) f->p[i] = s->print_p[i];
+    for (int i = 0; i < FX_PARAMS; i++) f->p[i] = s->print_p[i];
     f->bpm = tempo(s);
     long st = pad->p.start, en = pad->p.end;
     if (en > src->frames || en <= 0) en = src->frames;
@@ -173,69 +193,145 @@ static void print_now(struct os *s, struct ui *u) {
     os_toast(s, u, "Done"); // the original is in memory
 }
 
+static int ecat_of(int type);
+static const char *ecat_name(int c);
+static int ecat_first(int c);
+static int ecat_step(int type, int d, int c);
+#define ECATS (FX_CATS + 1) // ASR, then ours
+
+// In the ASR-10's look, as the Effects page: CATEGORY (ASR first, its default), EFFECT, the
+// controls three at a time on K1-K3 (SHIFT + B2 / B3 the page), the slider the one under the cursor.
 void print_frame(struct os *s, struct ui *u, const struct input *in) {
-    if (input_down(in, IN_B1)) { // <Exit>
+    if (input_down(in, IN_B1) && !in->shift) { // <EXIT>
         s->screen = s->print_return == OS_PRINT || s->print_return == OS_INFX ? OS_MAIN : s->print_return;
         ui_wake(u, 1);
         return;
     }
-    if (input_down(in, IN_B2)) print_preview(s, u);
-    if (input_down(in, IN_B3)) print_now(s, u);
-    if (s->print_type <= FX_OFF || s->print_type >= FX_COUNT) print_set_type(s, FX_ASR_HALL);
-    s->cursor_print = os_cursor_step(s, in, s->cursor_print, P_FIELDS);
+    if (s->print_type <= FX_OFF || s->print_type >= FX_COUNT) print_set_type(s, ecat_first(0) > FX_OFF ? ecat_first(0) : FX_MPC_HALL);
+    int np = fx_param_count(s->print_type), pages = (np + 2) / 3;
+    if (pages < 1) pages = 1;
+    if (in->shift && (input_down(in, IN_B2) || input_down(in, IN_B3))) { // <PAGE  PAGE>
+        if (pages > 1) s->print_page = (s->print_page + (input_down(in, IN_B3) ? 1 : pages - 1)) % pages, knobs_free(s);
+    } else {
+        if (input_down(in, IN_B2)) print_preview(s, u);
+        if (input_down(in, IN_B3)) print_now(s, u);
+    }
+    s->print_page = clamp(s->print_page, 0, pages - 1);
+    int base = s->print_page * 3, nk = np - base < 3 ? np - base : 3;
+    // The fields: CATEGORY, EFFECT, the page's K rows, TAIL, PAD (a K row not on this page skipped).
+    int list[P_FIELDS], n = 0, at = 0;
+    list[n++] = P_CAT, list[n++] = P_FX;
+    for (int k = 0; k < nk; k++) list[n++] = P_1 + k;
+    list[n++] = P_TAIL, list[n++] = P_PAD;
+    while (at < n && list[at] != s->cursor_print) at++;
+    if (at == n) at = 1, s->cursor_print = P_FX;
+    int moves = os_wheel_moves(s, in);
+    if (moves) at = ((at + moves) % n + n) % n, s->cursor_print = list[at];
     int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
-    int cat = fx_cat_of(s->print_type);
+    int t = s->print_type;
+    // CATEGORY only picks where EFFECT looks; away from the two it shows the effect's own.
+    if (s->cursor_print != P_CAT && s->cursor_print != P_FX) s->print_cat = ecat_of(t);
+    int cat = s->print_cat = clamp(s->print_cat, 0, ECATS - 1);
     if (d) switch (s->cursor_print) {
-        case P_CAT: {
-            int c = clamp(cat + d, 0, FX_CATS - 1);
-            if (c != cat) print_set_type(s, fx_cat_first(c));
-            break;
-        }
-        case P_FX: { // within the category
-            int t = fx_step(s->print_type, d, cat);
-            if (t != s->print_type) print_set_type(s, t);
+        case P_CAT: s->print_cat = clamp(cat + d, 0, ECATS - 1); break; // the effect stays
+        case P_FX: { // within the category shown: from the effect if one of them, else its first
+            int nt = ecat_of(t) != cat ? ecat_first(cat) : ecat_step(t, d, cat);
+            if (nt > FX_OFF && nt != t) print_set_type(s, nt);
             break;
         }
         case P_1: case P_2: case P_3: {
-            int *v = &s->print_p[s->cursor_print - P_1];
-            *v = clamp(*v + d, 0, 127);
+            int k = base + s->cursor_print - P_1;
+            if (fx_is_asr(t) && k == 0) fx_asr_variation(t, fx_param_clamp(t, 0, s->print_p[0] + d), s->print_p);
+            s->print_p[k] = fx_param_clamp(t, k, s->print_p[k] + d);
             break;
         }
         case P_TAIL: s->print_tail = clamp(s->print_tail + d * (s->print_tail >= 20 ? 5 : 1), 0, PRINT_TAIL_MAX); break;
         case P_PAD: s->selected = clamp(s->selected + d, 0, OS_PADS - 1); break;
         }
-    int k = knob_params(s, in, s->print_p);
-    if (k >= 0) s->cursor_print = P_1 + k;
+    t = s->print_type, np = fx_param_count(t), pages = (np + 2) / 3;
+    if (pages < 1) pages = 1;
+    s->print_page = clamp(s->print_page, 0, pages - 1), base = s->print_page * 3, nk = np - base < 3 ? np - base : 3;
+    if (nk > 0) { // K1-K3: this page's controls
+        int p[3] = {0, 0, 0}, was[3];
+        for (int k = 0; k < nk; k++) was[k] = p[k] = fx_param_to127(t, base + k, s->print_p[base + k]);
+        int k = knob_params(s, in, p);
+        if (k >= 0 && k < nk) {
+            for (int j = 0; j < nk; j++)
+                if (p[j] != was[j]) {
+                    int v = fx_param_from127(t, base + j, p[j]);
+                    if (fx_is_asr(t) && base + j == 0) fx_asr_variation(t, v, s->print_p);
+                    s->print_p[base + j] = v;
+                }
+            s->cursor_print = P_1 + k;
+        }
+    }
+    if (in->fader_moved && s->cursor_print >= P_1 && s->cursor_print - P_1 < nk) { // the slider: the control under the cursor
+        int k = base + s->cursor_print - P_1, v = fx_param_from127(t, k, in->fader);
+        if (fx_is_asr(t) && k == 0) fx_asr_variation(t, v, s->print_p);
+        s->print_p[k] = v;
+    }
 
-    char v[40];
-    lcd_text(u, 0, KEY_ROW, "<Exit>");
-    lcd_text(u, 9, KEY_ROW, "<Play>");
-    lcd_text(u, 18, KEY_ROW, "<Print>");
-    lcd_rule(u, TITLE_ROW, "Print Effects");
-    lcd_text(u, 0, 4, "Category:");
-    draw_field(u, 9, 4, fx_cat_name(cat), s->cursor_print == P_CAT);
-    lcd_text(u, 0, 5, "Effect:");
-    draw_field(u, 9, 5, fx_name(s->print_type), s->cursor_print == P_FX);
-    for (int i = 0; i < 3; i++) {
-        snprintf(v, sizeof v, "K%d %s:", i + 1, fx_param_name(s->print_type, i));
-        lcd_text(u, 0, 7 + i, v);
-        fx_param_text(s->print_type, i, s->print_p[i], tempo(s), v, sizeof v);
-        draw_field(u, 15, 7 + i, v, s->cursor_print == P_1 + i);
-    }
-    lcd_text(u, 0, 11, "Tail:");
-    if (s->print_tail) {
-        snprintf(v, sizeof v, "%d.%ds", s->print_tail / 10, s->print_tail % 10);
+    // Drawn as the Effects page: small letters for the page's words, the ASR-10's for what is set.
+    char v[48];
+    if (in->shift) {
+        if (pages > 1) key_cap(u, 9, "PAGE <"), key_cap(u, 19, "PAGE >");
     } else {
-        struct fx f = {s->print_type, {s->print_p[0], s->print_p[1], s->print_p[2]}, tempo(s), 0};
-        double t = fx_tail_seconds(&f);
-        snprintf(v, sizeof v, "AUTO (%.1fs)", t);
+        key_cap(u, 0, "EXIT"), key_cap(u, 9, "PLAY"), key_cap(u, 19, "PRINT");
     }
-    draw_field(u, 9, 11, v, s->cursor_print == P_TAIL);
-    lcd_text(u, 0, 12, "Pad:");
+    { // the title on a rule
+        const char *title = "PRINT EFFECTS";
+        int w = (int)strlen(title) * SMALL_W, x = LCD_X + (LCD_COLS * CELL_W - w) / 2;
+        hline(u, LCD_X, 22, x - 6 - LCD_X);
+        hline(u, x + w + 5, 22, LCD_X + LCD_COLS * CELL_W - (x + w + 5));
+        small(u, x, 18, title);
+    }
+    int y = 34;
+    small(u, col_x(0), y + 4, "CATEGORY");
+    field_y(u, 4, y, ecat_name(s->print_cat), s->cursor_print == P_CAT);
+    y += 18;
+    small(u, col_x(0), y + 4, "EFFECT");
+    snprintf(v, sizeof v, "%.20s", fx_name(t));
+    field_y(u, 4, y, v, s->cursor_print == P_FX);
+    y += 24;
+    small(u, col_x(0), y, "CONTROLS");
+    if (pages > 1) snprintf(v, sizeof v, "PAGE %d/%d", s->print_page + 1, pages), small_right(u, y, v);
+    y += 9;
+    hline(u, LCD_X, y, LCD_COLS * CELL_W);
+    y += 4;
+    for (int k = 0; k < nk; k++, y += 17) {
+        int i = base + k, var = fx_is_asr(t) && i == 0;
+        snprintf(v, sizeof v, "K%d", k + 1);
+        small(u, col_x(0), y + 4, v);
+        snprintf(v, sizeof v, "%s=", fx_param_name(t, i));
+        for (char *c = v; *c; c++) *c = (char)toupper((unsigned char)*c);
+        text_y(u, 1, y, v);
+        char pv[32];
+        fx_param_text(t, i, s->print_p[i], tempo(s), pv, sizeof pv);
+        for (char *c = pv; *c; c++) *c = (char)toupper((unsigned char)*c);
+        int col = 1 + (int)strlen(v);
+        if (!var && col < 12) col = 12;
+        pv[LCD_COLS - col - 2 > 0 ? LCD_COLS - col - 2 : 0] = 0;
+        field_y(u, col, y, pv, s->cursor_print == P_1 + k);
+    }
+    y = 3 * CELL_H + 98; // under three rows, however many this page has
+    hline(u, LCD_X, y, LCD_COLS * CELL_W);
+    y += 6;
+    small(u, col_x(0), y + 4, "TAIL");
+    if (s->print_tail) {
+        snprintf(v, sizeof v, "%d.%dS", s->print_tail / 10, s->print_tail % 10);
+    } else {
+        struct fx f = {.type = t, .bpm = tempo(s)};
+        for (int i = 0; i < FX_PARAMS; i++) f.p[i] = s->print_p[i];
+        double ts = fx_tail_seconds(&f);
+        snprintf(v, sizeof v, "AUTO (%.1fS)", ts);
+    }
+    field_y(u, 4, y, v, s->cursor_print == P_TAIL);
+    y += 18;
+    small(u, col_x(0), y + 4, "PAD");
     const struct os_pad *p = &s->pads[s->selected];
-    snprintf(v, sizeof v, "%c%02d %.11s", 'A' + s->selected / 16, s->selected % 16 + 1, p->s ? p->name : "(empty)");
-    draw_field(u, 9, 12, v, s->cursor_print == P_PAD);
-    lcd_rule(u, BOTTOM_ROW, 0);
+    snprintf(v, sizeof v, "%c%02d %.15s", 'A' + s->selected / 16, s->selected % 16 + 1, p->s ? p->name : "(EMPTY)");
+    for (char *c = v; *c; c++) *c = (char)toupper((unsigned char)*c);
+    field_y(u, 4, y, v, s->cursor_print == P_PAD);
 }
 
 // ---- Input Effects ----
@@ -300,7 +396,7 @@ static const struct {
       [G_SPKR] = {FX_SPEAKER, {CAB_4X12, 64, 64}}}},
     {T_GUITAR, "AMBIENT CLEAN", // Juno II and a long hall: chords that float
      {[G_COMP] = {FX_CS3, {55, 40, 60}}, [G_AMP] = {FX_BASSMAN, {25, 64, 40}}, [G_MOD] = {FX_JUNO, {64, 80, 45}},
-      [G_TIME] = {FX_ASR_HALL, {100, 55, 40}}, [G_SPKR] = {FX_SPEAKER, {CAB_1X12, 64, 64}}}},
+      [G_TIME] = {FX_MPC_HALL, {100, 55, 40}}, [G_SPKR] = {FX_SPEAKER, {CAB_1X12, 64, 64}}}},
     // Jazz: the amp barely working, the top rolled off, the mic off the cone's axis.
     {T_GUITAR, "JAZZ CLEAN",
      {[G_AMP] = {FX_BASSMAN, {18, 40, 20}}, [G_EQ] = {FX_EQ3, {70, 64, 45}}, [G_TIME] = {FX_ROOM, {45, 55, 18}},
@@ -313,7 +409,7 @@ static const struct {
       [G_SPKR] = {FX_SPEAKER, {CAB_1X12, 45, 64}}}},
     {T_GUITAR, "JAZZ BALLAD",
      {[G_COMP] = {FX_CS3, {45, 60, 50}}, [G_AMP] = {FX_BASSMAN, {18, 45, 20}}, [G_EQ] = {FX_EQ3, {66, 64, 50}},
-      [G_TIME] = {FX_ASR_HALL, {75, 50, 28}}, [G_SPKR] = {FX_SPEAKER, {CAB_1X12, 50, 64}}}},
+      [G_TIME] = {FX_MPC_HALL, {75, 50, 28}}, [G_SPKR] = {FX_SPEAKER, {CAB_1X12, 50, 64}}}},
 
     {T_BASS, "EMPTY", {{0}}},
     {T_BASS, "DI", // straight into the desk: a compressor and EQ only
@@ -339,9 +435,9 @@ static const struct {
     {T_KEYS, "CLAV", // compressed, an auto-wah on every note
      {[K_EQ] = {FX_EQ3, {60, 66, 70}}, [K_COMP] = {FX_DYNACOMP, {55, 60, 10}}, [K_WAH] = {FX_AUTOWAH, {80, 80, 55}},
       [K_TIME] = {FX_ROOM, {30, 80, 12}}}},
-    {T_KEYS, "JUNO PAD", {[K_MOD] = {FX_JUNO, {127, 85, 64}}, [K_TIME] = {FX_ASR_HALL, {90, 55, 35}}}},
+    {T_KEYS, "JUNO PAD", {[K_MOD] = {FX_JUNO, {127, 85, 64}}, [K_TIME] = {FX_MPC_HALL, {90, 55, 35}}}},
     {T_KEYS, "STRINGS", // string machine through a slow phaser
-     {[K_MOD] = {FX_DP4, {15, 85, 60}}, [K_TIME] = {FX_ASR_HALL, {85, 65, 32}}}},
+     {[K_MOD] = {FX_DP4, {15, 85, 60}}, [K_TIME] = {FX_MPC_HALL, {85, 65, 32}}}},
     {T_KEYS, "DUB", {[K_EQ] = {FX_EQ3, {64, 70, 56}}, [K_TIME] = {FX_DUB, {103, 75, 35}}}},
     {T_KEYS, "JAZZ RHODES",
      {[K_EQ] = {FX_EQ3, {68, 62, 56}}, [K_COMP] = {FX_CS3, {35, 40, 60}}, [K_MOD] = {FX_JUNO, {0, 70, 25}},
@@ -351,7 +447,7 @@ static const struct {
     {T_KEYS, "JAZZ ORGAN",
      {[K_OD] = {FX_OD1, {20, 70, 50}}, [K_MOD] = {FX_UNIVIBE, {50, 70, 0}}, [K_TIME] = {FX_ROOM, {40, 65, 18}}}},
     {T_KEYS, "JAZZ BALLAD",
-     {[K_EQ] = {FX_EQ3, {70, 60, 54}}, [K_COMP] = {FX_CS3, {40, 40, 60}}, [K_TIME] = {FX_ASR_HALL, {75, 50, 28}}}},
+     {[K_EQ] = {FX_EQ3, {70, 60, 54}}, [K_COMP] = {FX_CS3, {40, 40, 60}}, [K_TIME] = {FX_MPC_HALL, {75, 50, 28}}}},
 
     {T_OTHER, "EMPTY", {{0}}},
     {T_OTHER, "VOCAL", {{FX_GATE, {30, 50, 90}}, {FX_CS3, {55, 25, 70}}, {FX_EQ3, {58, 66, 70}}, {FX_PLATE, {55, 85, 25}}}},
@@ -363,7 +459,7 @@ static const struct {
     // much. Compressors and drives come back whole, for parallel squash and grit.
     {T_MIX, "USER TEMPLATE", {{0}}}, // blank: nine sends to build your own, then save as TRACK FX
     {T_MIX, "STUDIO",
-     {{FX_ROOM, {45, 75, 127}}, {FX_PLATE, {65, 85, 127}}, {FX_ASR_HALL, {85, 60, 127}}, {FX_DDL, {104, 35, 127}},
+     {{FX_ROOM, {45, 75, 127}}, {FX_PLATE, {65, 85, 127}}, {FX_MPC_HALL, {85, 60, 127}}, {FX_DDL, {104, 35, 127}},
       {FX_TAPE, {109, 40, 30}}, {FX_JUNO, {0, 90, 127}}, {FX_CS3, {100, 10, 64}}, {FX_OD1, {60, 70, 127}},
       {FX_VINYL, {60, 15, 15}}}},
     {T_MIX, "HIP-HOP",
@@ -374,7 +470,7 @@ static const struct {
      {{FX_SPRING, {85, 75, 127}}, {FX_DUB, {119, 85, 127}}, {FX_TAPE, {104, 60, 40}}, {FX_ANALOG, {93, 55, 127}},
       {FX_ROOM, {40, 70, 127}}, {FX_DP4, {20, 90, 70}}, {FX_FLANGER, {15, 80, 95}}, {FX_PLATE, {70, 70, 127}}}},
     {T_MIX, "AMBIENT",
-     {{FX_ASR_HALL, {127, 50, 127}}, {FX_PLATE, {90, 70, 127}}, {FX_PINGPONG, {109, 65, 127}}, {FX_TAPE, {109, 55, 50}},
+     {{FX_MPC_HALL, {127, 50, 127}}, {FX_PLATE, {90, 70, 127}}, {FX_PINGPONG, {109, 65, 127}}, {FX_TAPE, {109, 55, 50}},
       {FX_JUNO, {127, 70, 127}}, {FX_SMALLSTONE, {15, 80, 127}}, {FX_ROOM, {50, 60, 127}}}},
     {T_MIX, "LO-FI",
      {{FX_VINYL, {80, 60, 40}}, {FX_ROOM, {30, 40, 127}}, {FX_TAPE, {93, 40, 80}}, {FX_SPRING, {60, 55, 127}},
@@ -444,8 +540,10 @@ static int blocked(const struct os *s, int slot, int type) {
     return 0;
 }
 
+// p: the controls (3 for ours, fx_param_count for an ASR-10 effect), or 0 for its defaults
 static void slot_set(struct os *s, int i, int type, const int *p) {
-    for (int k = 0; k < 3; k++) atomic_store(&s->fx.p[i][k], p ? p[k] : fx_param_default(type, k));
+    int np = p ? (fx_is_asr(type) ? fx_param_count(type) : 3) : 0;
+    for (int k = 0; k < FX_PARAMS; k++) atomic_store(&s->fx.p[i][k], k < np ? p[k] : fx_param_default(type, k));
     atomic_store(&s->fx.type[i], type);
 }
 
@@ -482,7 +580,7 @@ static void keep_config(struct os *s) {
     struct fx_config *c = &s->fx_cfg[s->infx_mode];
     for (int i = 0; i < FX_SLOTS; i++) {
         c->type[i] = atomic_load(&s->fx.type[i]);
-        for (int k = 0; k < 3; k++) c->p[i][k] = atomic_load(&s->fx.p[i][k]);
+        for (int k = 0; k < FX_PARAMS; k++) c->p[i][k] = atomic_load(&s->fx.p[i][k]);
     }
     c->kind = s->infx_kind, c->preset = s->infx_preset, c->edited = s->infx_edited;
 }
@@ -518,7 +616,7 @@ void fx_engine_hook(void *ctx, struct engine *e, float *out, int frames) {
 void fx_pages_init(struct os *s) {
     fx_chain_init(&s->fx);
     s->rec.fx = &s->fx;
-    print_set_type(s, FX_ASR_HALL);
+    print_set_type(s, FX_A_HALL); // the ASR-10's first
     s->infx_slot = G_AMP;
     for (int m = 0; m < FXM_COUNT; m++) { // each mode starts empty, on its own presets
         s->fx_cfg[m].kind = m == FXM_TRACK ? T_MIX : m == FXM_PAD ? T_KEYS : T_GUITAR;
@@ -526,6 +624,7 @@ void fx_pages_init(struct os *s) {
     }
     s->infx_kind = s->fx_cfg[FXM_INPUT].kind, s->infx_preset = s->fx_cfg[FXM_INPUT].preset;
     fx_inserts_init(&s->ins);
+    rack_init(s);
     if (s->engine) {
         s->engine->fx_hook = fx_engine_hook;
         s->engine->fx_ctx = &s->fx;
@@ -578,8 +677,9 @@ void infx_follow_input(struct os *s) {
     atomic_store(&s->fx.inst_gain, s->inst_gain);
     atomic_store(&s->fx.inst_bright, s->inst_bright);
     int on = atomic_load(&s->fx.on);
+    atomic_store(&s->rack.on, s->fx_routing == ROUTE_RACK);
     if (s->engine) {
-        atomic_store_explicit(&s->engine->sends_on, on && s->infx_mode == FXM_TRACK, memory_order_relaxed);
+        atomic_store_explicit(&s->engine->sends_on, s->fx_routing == ROUTE_RACK || (on && s->infx_mode == FXM_TRACK), memory_order_relaxed);
         atomic_store_explicit(&s->engine->fx_pad, s->infx_mode == FXM_PAD ? os_pad_slot(s, s->infx_pad) : -1,
                               memory_order_relaxed);
     }
@@ -603,13 +703,20 @@ static int read_ints(const char *p, int *v, int max) {
 void infx_save_line(const struct os *s, char *b, size_t n) {
     struct os *w = (struct os *)s;
     keep_config(w); // what is in use, into its place first
-    int at = snprintf(b, n, "2,%d,%d,%d,%d", atomic_load(&w->fx.on), s->infx_mode, s->infx_line, s->infx_pad);
+    int at = snprintf(b, n, "3,%d,%d,%d,%d", atomic_load(&w->fx.on), s->infx_mode, s->infx_line, s->infx_pad);
     for (int m = 0; m < FXM_COUNT; m++) {
         const struct fx_config *c = &s->fx_cfg[m];
         if (at > 0 && (size_t)at < n) at += snprintf(b + at, n - at, ",%d,%d,%d", c->kind, c->preset, c->edited);
         for (int i = 0; i < FX_SLOTS && at > 0 && (size_t)at < n; i++)
             at += snprintf(b + at, n - at, ",%d,%d,%d,%d", c->type[i], c->p[i][0], c->p[i][1], c->p[i][2]);
     }
+    // 3: after them, an ASR-10 effect's other controls, in mode and slot order
+    for (int m = 0; m < FXM_COUNT; m++)
+        for (int i = 0; i < FX_SLOTS; i++) {
+            const struct fx_config *c = &s->fx_cfg[m];
+            for (int k = 3; k < fx_param_count(c->type[i]) && at > 0 && (size_t)at < n; k++)
+                at += snprintf(b + at, n - at, ",%d", c->p[i][k]);
+        }
 }
 
 static void read_config(struct fx_config *c, const int *v) {
@@ -620,12 +727,12 @@ static void read_config(struct fx_config *c, const int *v) {
     for (int i = 0; i < FX_SLOTS; i++) {
         const int *q = v + 3 + i * 4;
         c->type[i] = q[0] > FX_OFF && q[0] < FX_COUNT ? q[0] : FX_OFF;
-        for (int k = 0; k < 3; k++) c->p[i][k] = clamp(q[1 + k], 0, 127);
+        for (int k = 0; k < FX_PARAMS; k++) c->p[i][k] = k < 3 ? fx_param_clamp(c->type[i], k, q[1 + k]) : fx_param_default(c->type[i], k);
     }
 }
 
 void infx_load_line(struct os *s, const char *line) {
-    int v[5 + FXM_COUNT * CFG_INTS], n = read_ints(line, v, (int)(sizeof v / sizeof v[0]));
+    int v[5 + FXM_COUNT * CFG_INTS + FXM_COUNT * FX_SLOTS * FX_PARAMS], n = read_ints(line, v, (int)(sizeof v / sizeof v[0]));
     if (n == 5 + FX_SLOTS * 4) { // saved before the modes: one chain, the input's
         int old[CFG_INTS] = {v[1], v[2], v[3]};
         memcpy(old + 3, v + 5, sizeof(int) * FX_SLOTS * 4);
@@ -634,8 +741,13 @@ void infx_load_line(struct os *s, const char *line) {
         s->infx_mode = -1; // nothing in use yet: nothing to keep
         use_config(s, FXM_INPUT);
         atomic_store(&s->fx.on, v[0] != 0);
-    } else if (n == 5 + FXM_COUNT * CFG_INTS && v[0] == 2) {
+    } else if ((n == 5 + FXM_COUNT * CFG_INTS && v[0] == 2) || (n >= 5 + FXM_COUNT * CFG_INTS && v[0] == 3)) {
         for (int m = 0; m < FXM_COUNT; m++) read_config(&s->fx_cfg[m], v + 5 + m * CFG_INTS);
+        for (int m = 0, at = 5 + FXM_COUNT * CFG_INTS; m < FXM_COUNT; m++) // an ASR-10 effect's other controls
+            for (int i = 0; i < FX_SLOTS; i++) {
+                struct fx_config *c = &s->fx_cfg[m];
+                for (int k = 3; k < fx_param_count(c->type[i]) && at < n; k++) c->p[i][k] = fx_param_clamp(c->type[i], k, v[at++]);
+            }
         s->infx_line = clamp(v[3], FXIN_MONO_L, FXIN_STEREO);
         s->infx_pad = clamp(v[4], 0, OS_PADS - 1);
         s->infx_mode = -1;
@@ -658,7 +770,9 @@ void infx_wah_pedal(struct os *s, int value) {
 }
 
 // A pad pressed on this page in PAD: the chain moves to it.
+void infx_insert_pad(struct os *s, int slot);
 void infx_pad_pressed(struct os *s, int slot) {
+    infx_insert_pad(s, slot);
     if (s->screen == OS_INFX && s->infx_mode == FXM_PAD) s->infx_pad = slot % OS_PADS;
 }
 
@@ -668,7 +782,30 @@ static const int INPUT_ORDER[FXIN_COUNT] = {FXIN_MONO_L, FXIN_MONO_R, FXIN_STERE
 static const char *const MODES[FXM_COUNT] = {"INPUT", "TRACK/MIXER", "PAD"};
 static const char *const TITLES[FXM_COUNT] = {"Input Effects", "Track Effects", "Pad Effects"};
 
+// The input chosen with the wheel (Input field): the hardware's input too, shared with the record pages.
+static void input_step(struct os *s, int d) {
+    struct fx_chain *c = &s->fx;
+    int now = infx_input_of(s), at = 0;
+    while (at < FXIN_COUNT - 1 && INPUT_ORDER[at] != now) at++;
+    int next = INPUT_ORDER[clamp(at + d, 0, FXIN_COUNT - 1)];
+    if (next == now) return;
+    if (next < FXIN_MIC) s->infx_line = next;
+    int src = next == FXIN_MIC ? INPUT_MIC : next == FXIN_USB ? INPUT_USB : next == FXIN_INST ? INPUT_INST : INPUT_LINE;
+    if (src != s->input_src) {
+        s->input_src = src;
+        if (s->set_input && s->set_input(src) != 0 && src == INPUT_USB) s->usb_missing = 1;
+    }
+    atomic_store(&c->input, next);
+    atomic_store(&c->inst, s->input_src == INPUT_INST); // the instrument stage now, not a frame later
+}
+
+static void effects_frame(struct os *s, struct ui *u, const struct input *in);
+
 void infx_frame(struct os *s, struct ui *u, const struct input *in) {
+    if (s->fx_routing == ROUTE_RACK) { // SIMPLE: the Effects page
+        effects_frame(s, u, in);
+        return;
+    }
     struct fx_chain *c = &s->fx;
     int sl = s->infx_slot = clamp(s->infx_slot, 0, FX_SLOTS - 1), edit = 0;
     if (input_down(in, IN_B1)) { // <Select>: the next effect (Shift: the one before)
@@ -712,18 +849,7 @@ void infx_frame(struct os *s, struct ui *u, const struct input *in) {
             if (s->infx_mode == FXM_PAD) { // which pad
                 s->infx_pad = clamp(s->infx_pad + d, 0, OS_PADS - 1);
             } else {
-                int now = infx_input_of(s), at = 0;
-                while (at < FXIN_COUNT - 1 && INPUT_ORDER[at] != now) at++;
-                int next = INPUT_ORDER[clamp(at + d, 0, FXIN_COUNT - 1)];
-                if (next == now) break;
-                if (next < FXIN_MIC) s->infx_line = next;
-                int src = next == FXIN_MIC ? INPUT_MIC : next == FXIN_USB ? INPUT_USB : next == FXIN_INST ? INPUT_INST : INPUT_LINE;
-                if (src != s->input_src) { // the hardware's input, shared with the record pages
-                    s->input_src = src;
-                    if (s->set_input && s->set_input(src) != 0 && src == INPUT_USB) s->usb_missing = 1;
-                }
-                atomic_store(&c->input, next);
-                atomic_store(&c->inst, s->input_src == INPUT_INST); // the instrument stage now, not a frame later
+                input_step(s, d);
             }
             changed(s, u);
             break;
@@ -855,7 +981,7 @@ void infx_frame(struct os *s, struct ui *u, const struct input *in) {
 void os_sends_push(struct os *s) {
     pthread_mutex_lock(&s->seq.lock);
     const struct seq_sequence *q = &s->seq.sequence[s->seq.current];
-    for (int t = 0; t < SEQ_TRACKS; t++) engine_track_sends(s->engine, t + 1, q->track[t].send);
+    for (int t = 0; t < SEQ_TRACKS; t++) rack_track_sends(s, t + 1, q->track[t].send);
     pthread_mutex_unlock(&s->seq.lock);
 }
 
@@ -865,6 +991,10 @@ void sends_open(struct os *s) {
 }
 
 void sends_frame(struct os *s, struct ui *u, const struct input *in) {
+    if (s->fx_routing == ROUTE_RACK) {
+        rack_sends_frame(s, u, in);
+        return;
+    }
     struct seq *sq = &s->seq;
     if (input_down(in, IN_B3) && in->shift) { // SHIFT + B3 <Inserts>: the channel's insert effects
         inserts_open(s);
@@ -924,7 +1054,7 @@ void sends_frame(struct os *s, struct ui *u, const struct input *in) {
         lcd_small_text(u, x + 1, 176, n, LCD_FG);
     }
     pthread_mutex_unlock(&sq->lock);
-    if (changed_send) engine_track_sends(s->engine, t + 1, mine);
+    if (changed_send) rack_track_sends(s, t + 1, mine);
     snprintf(line, sizeof line, "Send:%3d (Slider, Wheel)", mine[fx]);
     lcd_text(u, 0, 12, line);
     char all[80];
@@ -1039,7 +1169,7 @@ void inserts_open(struct os *s) {
 
 static void set_type(struct os *s, int slot, int type) {
     atomic_store(&s->ins.type[slot], type);
-    for (int k = 0; k < 3; k++) atomic_store(&s->ins.p[slot][k], fx_param_default(type, k));
+    for (int k = 0; k < FX_PARAMS; k++) atomic_store(&s->ins.p[slot][k], fx_param_default(type, k));
 }
 
 // An effect for this insert, from `from` on in direction d (within cat, or all): the first that
@@ -1065,6 +1195,10 @@ static void ins_add(struct os *s, struct ui *u, int track) {
         if (!atomic_load(&s->ins.track[i])) slot = i;
     if (slot < 0 || inserts_used(s) >= FX_INSERT_SLOTS) {
         os_toast(s, u, "All 8 insert slots in use");
+        return;
+    }
+    if (s->fx_routing == ROUTE_RACK && rack_units(s, 0) >= RACK_MAX_UNITS) { // the Rack's one budget
+        os_toast(s, u, "All 16 effect units in use");
         return;
     }
     // A light one to start (an EQ): one slot, changed with the wheel.
@@ -1188,7 +1322,8 @@ void inserts_frame(struct os *s, struct ui *u, const struct input *in) {
     ui_wake(u, 250); // the CPU figure moves
 }
 
-// Saved with the project: track,pos,type,p1,p2,p3 for each insert, ';' between.
+// Saved with the project: track,pos,type,p1,p2,p3 for each insert (an ASR-10 effect's other
+// controls after), ';' between.
 void inserts_save_line(const struct os *s, char *b, size_t n) {
     size_t pos = 0;
     b[0] = 0;
@@ -1198,6 +1333,12 @@ void inserts_save_line(const struct os *s, char *b, size_t n) {
         if (!t) continue;
         pos += (size_t)snprintf(b + pos, n - pos, "%d,%d,%d,%d,%d,%d;", t, atomic_load(&ins->pos[i]), atomic_load(&ins->type[i]),
                                 atomic_load(&ins->p[i][0]), atomic_load(&ins->p[i][1]), atomic_load(&ins->p[i][2]));
+        if (pos > 0 && pos < n && b[pos - 1] == ';') {
+            pos--;
+            for (int k = 3, ty = atomic_load(&ins->type[i]); k < fx_param_count(ty) && pos < n; k++)
+                pos += (size_t)snprintf(b + pos, n - pos, ",%d", atomic_load(&ins->p[i][k]));
+            if (pos < n) pos += (size_t)snprintf(b + pos, n - pos, ";");
+        }
     }
 }
 
@@ -1207,16 +1348,548 @@ void inserts_load_line(struct os *s, const char *line) {
     const char *p = line;
     while (p && *p && i < FX_INSERTS) {
         int t, pos, type, a, b2, c;
-        if (sscanf(p, "%d,%d,%d,%d,%d,%d", &t, &pos, &type, &a, &b2, &c) == 6 && t > 0 && t <= SEQ_TRACKS && type > FX_OFF &&
+        if (sscanf(p, "%d,%d,%d,%d,%d,%d", &t, &pos, &type, &a, &b2, &c) == 6 && ((t > 0 && t <= SEQ_TRACKS) || (t >= ENGINE_INS_PAD && t < ENGINE_INS_PAD + ENGINE_PADS)) && type > FX_OFF &&
             type < FX_COUNT && used + fx_insert_weight(type) <= FX_INSERT_SLOTS) {
             atomic_store(&s->ins.track[i], t), atomic_store(&s->ins.pos[i], clampi_ins(pos, 0, FX_INSERTS - 1));
+            s->ins_by_pad = t >= ENGINE_INS_PAD; // the rows say which
             atomic_store(&s->ins.type[i], type);
-            atomic_store(&s->ins.p[i][0], clampi_ins(a, 0, 127)), atomic_store(&s->ins.p[i][1], clampi_ins(b2, 0, 127));
-            atomic_store(&s->ins.p[i][2], clampi_ins(c, 0, 127));
+            int q[FX_PARAMS] = {a, b2, c}, nq = 3;
+            const char *e = p;
+            for (int skip = 0; skip < 6 && e; skip++) e = strchr(e, ','), e = e ? e + 1 : 0; // past the six
+            while (e && nq < FX_PARAMS && (!strchr(p, ';') || e < strchr(p, ';'))) {
+                char *end;
+                long x = strtol(e, &end, 10);
+                if (end == e) break;
+                q[nq++] = (int)x, e = *end == ',' ? end + 1 : 0;
+            }
+            for (int k = 0; k < FX_PARAMS; k++)
+                atomic_store(&s->ins.p[i][k], k < nq && k < fx_param_count(type) ? fx_param_clamp(type, k, q[k]) : fx_param_default(type, k));
             used += fx_insert_weight(type), i++;
         }
         p = strchr(p, ';');
         if (p) p++;
     }
     inserts_push(s);
+}
+
+// ---- The Effects page (FX Routing SIMPLE) ----
+//
+// KNOB FX, in the ASR-10's look, three views. INPUT: three effects on the input. BUS: the effect
+// on each of the three send buses the mixer's K1-K3 send to. INSERT: eight rows, each a track and
+// its one insert. Each row's effect is picked the same way: CAT (ASR first), then the effect.
+
+static const int VIEW_ROWS[EV_COUNT] = {RACK_BUSES, FX_INSERTS, FXE_INPUTS};
+
+static int ecat_of(int type) {
+    return type <= FX_OFF ? -1 : fx_is_asr(type) ? 0 : 1 + fx_cat_of(type);
+}
+
+static const char *ecat_name(int c) {
+    return c == 0 ? "ASR-10" : c > 0 ? fx_cat_name(c - 1) : "---";
+}
+
+static int ecat_first(int c) {
+    if (c > 0) return fx_cat_first(c - 1);
+    for (int t = FX_OFF + 1; t < FX_COUNT; t++)
+        if (fx_is_asr(t)) return t;
+    return FX_OFF; // no ASR-10 effect ported yet
+}
+
+// d steps on from type within category c; turning back past its first: OFF.
+static int ecat_step(int type, int d, int c) {
+    if (type <= FX_OFF) return d > 0 ? ecat_first(c) : FX_OFF;
+    int t = type;
+    if (c == 0) { // ASR: in number order
+        for (int n = d > 0 ? d : -d; n > 0; n--) {
+            int k = t + (d > 0 ? 1 : -1);
+            while (k > FX_OFF && k < FX_COUNT && !fx_is_asr(k)) k += d > 0 ? 1 : -1;
+            if (k <= FX_OFF) return FX_OFF;
+            if (k < FX_COUNT) t = k;
+        }
+        return t;
+    }
+    t = fx_step(type, d, c - 1);
+    return t == type && d < 0 ? FX_OFF : t;
+}
+
+static atomic_int *row_type(struct os *s, int view, int r) {
+    return view == EV_INPUT ? &s->fx.type[r] : view == EV_TRACK ? &s->rack.type[r][0] : &s->ins.type[r];
+}
+
+static atomic_int *row_p(struct os *s, int view, int r, int k) {
+    return view == EV_INPUT ? &s->fx.p[r][k] : view == EV_TRACK ? &s->rack.p[r][0][k] : &s->ins.p[r][k];
+}
+
+static int row_set(struct os *s, struct ui *u, int view, int r, int type) {
+    if (view == EV_INPUT) { // SIMPLE: no reverb or delay limit
+        slot_set(s, r, type, 0);
+        if (type != FX_OFF) atomic_store(&s->fx.on, 1);
+        changed(s, u);
+    } else if (view == EV_TRACK) {
+        if (!rack_put(s, u, r, 0, type)) return 0;
+    } else {
+        set_type(s, r, type);
+    }
+    knobs_free(s);
+    s->fxe_page = 0;
+    return 1;
+}
+
+// Control k of row r's effect set to v (in its range). An ASR-10 effect's VAR sets them all.
+static void param_set(struct os *s, struct ui *u, int view, int r, int type, int k, int v) {
+    v = fx_param_clamp(type, k, v);
+    if (fx_is_asr(type) && k == 0) {
+        int p[FX_PARAMS] = {0};
+        fx_asr_variation(type, v, p);
+        for (int j = 1; j < fx_param_count(type); j++) atomic_store(row_p(s, view, r, j), p[j]);
+    }
+    atomic_store(row_p(s, view, r, k), v);
+    if (view == EV_INPUT) changed(s, u);
+}
+
+// The insert rows' places in their tracks' chains: in row order, so a track on two rows runs
+// the upper one first.
+static void ins_simple_pos(struct os *s) {
+    for (int i = 0; i < FX_INSERTS; i++) {
+        int t = atomic_load(&s->ins.track[i]), pos = 0;
+        for (int j = 0; j < i; j++) pos += t && atomic_load(&s->ins.track[j]) == t;
+        atomic_store(&s->ins.pos[i], pos);
+    }
+    inserts_push(s);
+}
+
+// An insert row's track: any track (one track may have several rows), or 0: none. Per pad, a
+// pad of the program (ENGINE_INS_PAD + its slot), one pad on up to all eight rows.
+static void ins_track_step(struct os *s, int r, int d) {
+    int t = atomic_load(&s->ins.track[r]);
+    if (s->ins_by_pad) {
+        int base = ENGINE_INS_PAD + os_pad_slot(s, 0), p = t >= base && t < base + OS_PADS ? t - base + 1 : 0;
+        p = clamp(p + d, 0, OS_PADS);
+        t = p ? base + p - 1 : 0;
+    } else {
+        t = t >= ENGINE_INS_PAD ? 0 : clamp(t + d, 0, SEQ_TRACKS);
+    }
+    atomic_store(&s->ins.track[r], t);
+    ins_simple_pos(s);
+}
+
+// Per track or per pad: the rows keep their effects and lose their tracks or pads.
+static void ins_mode_set(struct os *s, struct ui *u, int by_pad) {
+    if (by_pad == s->ins_by_pad) return;
+    s->ins_by_pad = by_pad;
+    for (int i = 0; i < FX_INSERTS; i++) atomic_store(&s->ins.track[i], 0);
+    ins_simple_pos(s);
+    os_toast(s, u, by_pad ? "INSERTS PER PAD: PICK EACH ROW'S PAD" : "INSERTS PER TRACK: PICK EACH ROW'S TRACK");
+}
+
+// A pad hit with the cursor on an insert row's pad: that pad.
+void infx_insert_pad(struct os *s, int slot) {
+    if (s->screen != OS_INFX || s->fx_routing != ROUTE_RACK || s->fxe_view != EV_INSERT || !s->ins_by_pad) return;
+    int f = s->fxe_field;
+    if (f < EF_TRK || f >= EF_TRK + FX_INSERTS) return;
+    atomic_store(&s->ins.track[f - EF_TRK], ENGINE_INS_PAD + os_pad_slot(s, slot % OS_PADS));
+    ins_simple_pos(s);
+}
+
+void infx_routing_changed(struct os *s) {
+    if (s->fx_routing != ROUTE_RACK) { // back to CLASSIC: its Type as it was
+        if (s->fxe_simple) s->fxe_simple = 0, set_mode(s, s->fxe_classic_mode);
+        if (s->ins_by_pad) { // CLASSIC's inserts are per track: the pads' rows go
+            s->ins_by_pad = 0;
+            for (int i = 0; i < FX_INSERTS; i++)
+                if (atomic_load(&s->ins.track[i]) >= ENGINE_INS_PAD) atomic_store(&s->ins.track[i], 0), atomic_store(&s->ins.type[i], FX_OFF);
+            inserts_push(s);
+        }
+        return;
+    }
+    if (!s->fxe_simple) s->fxe_simple = 1, s->fxe_classic_mode = s->infx_mode;
+    if (s->infx_mode != FXM_INPUT) set_mode(s, FXM_INPUT); // the chain stays on the input
+    for (int i = FXE_INPUTS; i < FX_SLOTS; i++)
+        if (atomic_load(&s->fx.type[i]) != FX_OFF) slot_set(s, i, FX_OFF, 0);
+    // CAT starts on ASR (0), the first category
+}
+
+// KNOB FX pressed on the Effects page: TRACK, INPUT, INSERT, round again.
+void infx_next_view(struct os *s) {
+    s->fxe_view = (s->fxe_view + 1) % EV_COUNT;
+    s->fxe_page = 0, s->fxe_ask = 0;
+    s->fxe_field = EF_ROW + s->fxe_row[s->fxe_view];
+    knobs_free(s);
+}
+
+// A row's effect changed by the wheel or CATEGORY: a second insert reverb asks first.
+static void row_pick(struct os *s, struct ui *u, int view, int r, int type) {
+    row_set(s, u, view, r, type); // a second insert reverb: no question, a note on the page
+}
+
+// ---- Drawing: two letters, as the ASR-10 emulator does. The ASR-10's own (ASR font, 12 x 16) for
+// what is set: effect names, their controls and values, the fields. The small MPC letters (6 x 8)
+// for the page's own words: view tabs, column heads, labels, key names, CPU, page.
+
+static int col_x(int col) { return LCD_X + col * CELL_W; }
+
+static void small(struct ui *u, int x, int y, const char *t) { lcd_small_text(u, x, y, t, LCD_FG); }
+
+static void small_right(struct ui *u, int y, const char *t) { // flush with the right edge
+    small(u, LCD_X + LCD_COLS * CELL_W - (int)strlen(t) * SMALL_W, y, t);
+}
+
+// A field in the ASR-10's letters at pixel row y: " TEXT ", a light bar under the cursor.
+static void field_y(struct ui *u, int col, int y, const char *t, int on) {
+    char b[40];
+    snprintf(b, sizeof b, " %s ", t);
+    int n = (int)strlen(b);
+    if (col + n > LCD_COLS) n = LCD_COLS - col;
+    if (on) lcd_fill(u, col_x(col) - 1, y - 1, n * CELL_W, CELL_H - 1, LCD_FG); // the letters' 14 rows and one over
+    for (int i = 0; i < n; i++) lcd_glyph(u, col_x(col) + i * CELL_W, y, b[i], on ? LCD_BG : LCD_FG);
+}
+
+static void text_y(struct ui *u, int col, int y, const char *t) { // ASR letters, not a field
+    for (int i = 0; t[i] && col + i < LCD_COLS; i++) lcd_glyph(u, col_x(col + i), y, t[i], LCD_FG);
+}
+
+// A key's name under B1 (col 0), B2 (col 9) or B3 (col 19): small letters in a frame.
+static void key_cap(struct ui *u, int col, const char *t) {
+    int w = 7 * CELL_W, x = col_x(col) - 2;
+    lcd_box(u, x, 0, w, 12);
+    small(u, x + (w - (int)strlen(t) * SMALL_W) / 2 + 1, 3, t);
+}
+
+static void hline(struct ui *u, int x, int y, int w) { lcd_fill(u, x, y, w, 1, LCD_FG); }
+
+#define CPU_WARN 0.75f // the engine's share of an audio block over which the CPU meter warns
+
+// The CPU meter, flush right; too high, "HIGH" in a light bar before it.
+static void cpu_meter(struct ui *u, int y, const char *t, int high) {
+    small_right(u, y, t);
+    if (!high) return;
+    int x = LCD_X + LCD_COLS * CELL_W - (int)strlen(t) * SMALL_W - 6 - 4 * SMALL_W - 4;
+    lcd_fill(u, x - 2, y - 2, 4 * SMALL_W + 4, 11, LCD_FG);
+    lcd_small_text(u, x, y, "HIGH", LCD_BG);
+}
+
+// The three views as tabs, the one shown framed; with the cursor on it, filled (turn: the next).
+static const char *const VIEW_TAB[EV_COUNT] = {"TRACK/SEND", "INSERT", "INPUT"};
+
+static void view_tabs(struct ui *u, int view, int on) {
+    int y = 17, w = LCD_COLS * CELL_W / EV_COUNT;
+    hline(u, LCD_X, y + 11, LCD_COLS * CELL_W);
+    for (int i = 0; i < EV_COUNT; i++) {
+        int x = LCD_X + i * w, tw = (int)strlen(VIEW_TAB[i]) * SMALL_W, tx = x + (w - tw) / 2;
+        if (i == view && on) {
+            lcd_fill(u, x + 2, y - 2, w - 4, 14, LCD_FG);
+            lcd_small_text(u, tx, y + 1, VIEW_TAB[i], LCD_BG);
+        } else {
+            if (i == view) lcd_box(u, x + 2, y - 2, w - 4, 14);
+            small(u, tx, y + 1, VIEW_TAB[i]);
+        }
+    }
+}
+
+static const char *row_name(int view, int i, char *b, size_t n) {
+    if (view == EV_TRACK) snprintf(b, n, "SEND %c", 'A' + i);
+    else if (view == EV_INPUT) snprintf(b, n, "FX %d", i + 1);
+    else snprintf(b, n, "ROW %d", i + 1);
+    return b;
+}
+
+// The question, on its own page: B1 <NO>, B3 <YES>.
+static void draw_ask(struct os *s, struct ui *u, int view, int r) {
+    char what[24], v[48];
+    key_cap(u, 0, "NO");
+    key_cap(u, 19, "YES");
+    view_tabs(u, view, 0);
+    const char *L[4] = {0, 0, 0, 0};
+    char q[32];
+    int type = atomic_load(row_type(s, view, r));
+    if (s->fxe_ask == FXE_ASK_CLEAR) {
+        snprintf(q, sizeof q, "CLEAR %s?", row_name(view, r, what, sizeof what));
+        L[0] = q;
+    } else {
+        L[0] = "A REVERB IS ALREADY ON", L[1] = "AN INSERT. MORE THAN ONE", L[2] = "INSERT REVERB IS NOT", L[3] = "ADVISED (CPU). USE IT?";
+    }
+    for (int i = 0; i < 4 && L[i]; i++) {
+        snprintf(v, sizeof v, " %-24.24s ", L[i]);
+        lcd_inverse(u, 0, 4 + i, v);
+    }
+    if (s->fxe_ask == FXE_ASK_CLEAR) {
+        snprintf(v, sizeof v, "%s WILL BE TURNED OFF.", type > FX_OFF ? fx_name(type) : "THE EFFECT");
+        small(u, col_x(1), 6 * CELL_H, v);
+        if (view == EV_INSERT) small(u, col_x(1), 6 * CELL_H + 12, "THE ROW'S TRACK OR PAD IS CLEARED TOO.");
+    }
+    small(u, col_x(1), 11 * CELL_H, "B1 = NO, KEEP IT        B3 = YES");
+    ui_wake(u, 250);
+}
+
+static void effects_frame(struct os *s, struct ui *u, const struct input *in) {
+    if (s->infx_mode != FXM_INPUT) infx_routing_changed(s);
+    int view = s->fxe_view = clamp(s->fxe_view, 0, EV_COUNT - 1), rows = VIEW_ROWS[view];
+    int r = s->fxe_row[view] = clamp(s->fxe_row[view], 0, rows - 1);
+    char v[48];
+    int answered = 0;
+    if (s->fxe_ask) { // a question: B1 <NO>, B3 <YES>
+        answered = input_down(in, IN_B1) || input_down(in, IN_B3);
+        if (input_down(in, IN_B3)) {
+            if (s->fxe_ask == FXE_ASK_CLEAR) {
+                row_set(s, u, view, r, FX_OFF);
+                if (view == EV_INSERT) atomic_store(&s->ins.track[r], 0), ins_simple_pos(s);
+            } else {
+                row_set(s, u, view, r, s->fxe_ask_type);
+            }
+            s->fxe_ask = 0;
+        } else if (input_down(in, IN_B1)) {
+            s->fxe_ask = 0;
+        }
+        if (s->fxe_ask) {
+            draw_ask(s, u, view, r);
+            return;
+        }
+    }
+    struct input keys = *in;
+    if (answered) keys.down &= ~((1u << IN_B1) | (1u << IN_B3)); // the answer's key does nothing more
+    in = &keys;
+    int shift_page = in->shift && (input_down(in, IN_B2) || input_down(in, IN_B3));
+    if (!in->shift && input_down(in, IN_B1) && atomic_load(row_type(s, view, r)) > FX_OFF) s->fxe_ask = FXE_ASK_CLEAR; // <CLEAR>, once asked
+    else if (!in->shift && input_down(in, IN_B1) && view == EV_INSERT && atomic_load(&s->ins.track[r])) s->fxe_ask = FXE_ASK_CLEAR;
+    if (!in->shift && input_down(in, IN_B3) && view == EV_TRACK) { // <MIXER>: K1-K3 on the buses
+        seq_mixer_open(s);
+        s->mixer_eq = 0;
+        ui_wake(u, 1);
+        return;
+    }
+    // A row's own field set from outside (or left from before): that row is the one picked.
+    if (s->fxe_field >= EF_ROW && s->fxe_field < EF_ROW + rows) r = s->fxe_field - EF_ROW;
+    else if (view == EV_INSERT && s->fxe_field >= EF_TRK && s->fxe_field < EF_TRK + rows) r = s->fxe_field - EF_TRK;
+    if (r != s->fxe_row[view]) s->fxe_row[view] = r, s->fxe_page = 0, knobs_free(s);
+
+    int type = atomic_load(row_type(s, view, r)), np = type > FX_OFF ? fx_param_count(type) : 0;
+    int pages = np ? (np + 2) / 3 : 1;
+    s->fxe_page = clamp(s->fxe_page, 0, pages - 1);
+    if (pages > 1 && shift_page) { // SHIFT + B2 / B3: the controls' page back or on
+        s->fxe_page = (s->fxe_page + (input_down(in, IN_B2) ? pages - 1 : 1)) % pages;
+        knobs_free(s);
+    }
+    // The page is in two halves: the top (the view, its rows' categories and effects) and the
+    // controls of the row with the '>'. The wheel stays in its half; B2 goes to the other (and a
+    // K knob moved, to the controls).
+    int lower = s->fxe_field >= EF_K1 && s->fxe_field < EF_K1 + 3;
+    if (!in->shift && input_down(in, IN_B2)) {
+        if (lower) s->fxe_field = EF_ROW + r, lower = 0;
+        else if (np) s->fxe_field = EF_K1, s->fxe_page = 0, lower = 1, knobs_free(s);
+        else os_toast(s, u, "NO EFFECT: NOTHING TO SET");
+    }
+    if (lower && !np) s->fxe_field = EF_ROW + r, lower = 0; // its effect gone: nothing below
+    int base = s->fxe_page * 3, nk = np - base < 3 ? np - base : 3; // K1-K3: controls base..base + nk - 1
+
+    // The fields, in the wheel's order: the view, the view's own settings, then each row in turn:
+    // its track (INSERT), CATEGORY, its effect, then every one of its controls, the page turning
+    // with them. A field is kept with its row (lr: -1 for the page's own) and page (lp), so the
+    // wheel walks all of them, either way.
+    int lf[8 * (3 + FX_PARAMS) + 8], lr[8 * (3 + FX_PARAMS) + 8], lp[8 * (3 + FX_PARAMS) + 8], n = 0, at = 0;
+#define ADD(fld, row) (lf[n] = (fld), lp[n] = 0, lr[n++] = (row))
+    ADD(EF_TYPE, -1);
+    if (view == EV_INPUT) {
+        ADD(EF_ON, -1), ADD(EF_IN, -1);
+        if (s->input_src == INPUT_INST) ADD(EF_GAIN, -1), ADD(EF_BRT, -1);
+    }
+    if (view == EV_INSERT) ADD(EF_MODE, -1);
+    if (lower) { // the controls: all of the picked row's, the page turning with them
+        n = 0;
+        for (int k = 0; k < np; k++) ADD(EF_K1 + k % 3, r), lp[n - 1] = k / 3;
+    } else {
+        for (int i = 0; i < rows; i++) {
+            if (view == EV_INSERT) ADD(EF_TRK + i, i);
+            ADD(EF_CAT, i), ADD(EF_ROW + i, i);
+        }
+    }
+#undef ADD
+    while (at < n && !(lf[at] == s->fxe_field && (lr[at] < 0 || (lr[at] == r && (!lower || lp[at] == s->fxe_page))))) at++;
+    if (at == n) { // not on this view (or page): the row's effect, or the page's first control
+        s->fxe_field = lower ? EF_K1 : EF_ROW + r;
+        for (at = 0; at < n - 1 && !(lf[at] == s->fxe_field && (!lower || lp[at] == s->fxe_page)); at++) {}
+    }
+    int moves = os_wheel_moves(s, in);
+    if (moves) {
+        at = ((at + moves) % n + n) % n;
+        s->fxe_field = lf[at];
+        if (lr[at] >= 0 && lr[at] != r) { // on to another row
+            s->fxe_row[view] = r = lr[at], knobs_free(s);
+            type = atomic_load(row_type(s, view, r));
+            if (type > FX_OFF) s->fxe_cat = ecat_of(type);
+        }
+        if (lr[at] >= 0 && lp[at] != s->fxe_page) s->fxe_page = lp[at], knobs_free(s); // the control's page
+        np = type > FX_OFF ? fx_param_count(type) : 0, pages = np ? (np + 2) / 3 : 1;
+        base = s->fxe_page * 3, nk = np - base < 3 ? np - base : 3;
+    }
+    int f = s->fxe_field;
+    // CATEGORY only picks where the EFFECT field looks: it never changes an effect. Away from the
+    // two, it shows the row's effect's own category.
+    if (type > FX_OFF && f != EF_CAT && f != EF_ROW + r) s->fxe_cat = ecat_of(type);
+    int cat = s->fxe_cat = clamp(s->fxe_cat, 0, ECATS - 1);
+
+    int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    if (d) {
+        if (f == EF_TYPE) {
+            s->fxe_view = clamp(view + d, 0, EV_COUNT - 1);
+            s->fxe_page = 0;
+            knobs_free(s);
+            ui_wake(u, 1);
+            return;
+        } else if (f == EF_ON) {
+            atomic_store(&s->fx.on, d > 0), changed(s, u);
+        } else if (f == EF_IN) {
+            input_step(s, d), changed(s, u);
+        } else if (f == EF_GAIN) {
+            s->inst_gain = clamp(s->inst_gain + d, 0, 30), s->fx_save_at = (s->frame_ms ? s->frame_ms : 1) + 1500;
+        } else if (f == EF_BRT) {
+            s->inst_bright = clamp(s->inst_bright + d * 5, 0, 100), s->fx_save_at = (s->frame_ms ? s->frame_ms : 1) + 1500;
+        } else if (f == EF_MODE) {
+            ins_mode_set(s, u, d > 0);
+        } else if (f >= EF_TRK && f < EF_TRK + FX_INSERTS) {
+            ins_track_step(s, r, d);
+        } else if (f >= EF_ROW && f < EF_ROW + FX_INSERTS) {
+            // In the category shown: from the row's effect if it is one of them, else its first.
+            int next = type > FX_OFF && ecat_of(type) != cat ? ecat_first(cat) : ecat_step(type, d, cat); // either way: into it
+            if (next == FX_OFF && type == FX_OFF && d > 0) os_toast(s, u, "NO EFFECTS IN THIS CATEGORY");
+            else if (next != type) row_pick(s, u, view, r, next);
+        } else if (f == EF_CAT) {
+            s->fxe_cat = cat = clamp(cat + d, 0, ECATS - 1); // the effect stays until EFFECT is turned
+        } else if (f >= EF_K1 && f - EF_K1 < nk) {
+            int k = base + f - EF_K1;
+            param_set(s, u, view, r, type, k, atomic_load(row_p(s, view, r, k)) + d);
+        }
+    }
+    type = atomic_load(row_type(s, view, r));
+    np = type > FX_OFF ? fx_param_count(type) : 0, pages = np ? (np + 2) / 3 : 1;
+    s->fxe_page = clamp(s->fxe_page, 0, pages - 1), base = s->fxe_page * 3, nk = np - base < 3 ? np - base : 3;
+    if (nk > 0) { // K1-K3: this page's controls, each taken over once it reaches the value
+        int p[3] = {0, 0, 0}, was[3];
+        for (int k = 0; k < nk; k++) was[k] = p[k] = fx_param_to127(type, base + k, atomic_load(row_p(s, view, r, base + k)));
+        int k = knob_params(s, in, p);
+        if (k >= 0 && k < nk) {
+            for (int j = 0; j < nk; j++)
+                if (p[j] != was[j]) param_set(s, u, view, r, type, base + j, fx_param_from127(type, base + j, p[j]));
+            s->fxe_field = EF_K1 + k;
+        }
+    }
+    if (in->fader_moved && s->fxe_field >= EF_K1 && s->fxe_field - EF_K1 < nk) { // the slider: the control under the cursor
+        int k = base + s->fxe_field - EF_K1;
+        param_set(s, u, view, r, type, k, fx_param_from127(type, k, in->fader));
+    }
+    if (in->fader_moved && type == FX_WAH && view == EV_INPUT && s->fxe_field == EF_K1 && base == 0) infx_wah_pedal(s, in->fader);
+    if (s->fxe_field >= EF_K1 && s->fxe_field - EF_K1 >= nk) s->fxe_field = EF_ROW + r; // the page has fewer
+    f = s->fxe_field;
+
+    if (s->fxe_ask) { // asked just now
+        draw_ask(s, u, view, s->fxe_row[view]);
+        return;
+    }
+    // Keys.
+    if (in->shift) {
+        if (pages > 1) key_cap(u, 9, "PAGE <"), key_cap(u, 19, "PAGE >");
+    } else {
+        key_cap(u, 0, "CLEAR");
+        key_cap(u, 9, f >= EF_K1 && f < EF_K1 + 3 ? "EFFECT SELECT" : "PARAMETERS");
+        if (view == EV_TRACK) key_cap(u, 19, "MIXER");
+    }
+    view_tabs(u, view, f == EF_TYPE);
+    float load = 0;
+    if (view == EV_INPUT) load = atomic_load(&s->fx.on) ? atomic_load_explicit(&s->fx.load, memory_order_relaxed) : 0;
+    else if (view == EV_TRACK)
+        for (int b = 0; b < RACK_BUSES; b++) load += atomic_load(&s->rack.type[b][0]) > FX_OFF ? atomic_load(&s->rack.load[b][0]) : 0;
+    else
+        for (int i = 0; i < FX_INSERTS; i++)
+            load += atomic_load(&s->ins.track[i]) && atomic_load(&s->ins.type[i]) > FX_OFF ? atomic_load(&s->ins.load[i]) : 0;
+    char cpu[16];
+    snprintf(cpu, sizeof cpu, "CPU %d%%", (int)(load * 100 + 0.5f));
+    // No limit on the effects: a warning by the meter once the whole engine takes too much of
+    // each audio block (it may start to click).
+    int cpu_high = atomic_load_explicit(&s->engine->load, memory_order_relaxed) > CPU_WARN;
+
+    // Where things sit, in pixels. INSERT packs its eight rows tighter.
+    int y = 32, pitch = view == EV_INSERT ? 14 : 17;
+    if (view == EV_INPUT) {
+        small(u, col_x(0), y + 4, "FX");
+        field_y(u, 1, y, atomic_load(&s->fx.on) ? "ON" : "OFF", f == EF_ON);
+        small(u, col_x(7), y + 4, "INPUT");
+        field_y(u, 10, y, INPUTS[infx_input_of(s)], f == EF_IN);
+        cpu_meter(u, y + 4, cpu, cpu_high);
+        y += 17;
+        if (s->input_src == INPUT_INST) {
+            small(u, col_x(0), y + 4, "GAIN");
+            snprintf(v, sizeof v, "+%dDB", s->inst_gain);
+            field_y(u, 2, y, v, f == EF_GAIN);
+            small(u, col_x(11), y + 4, "BRIGHT");
+            snprintf(v, sizeof v, "%d", s->inst_bright);
+            field_y(u, 15, y, v, f == EF_BRT);
+            y += 17;
+        }
+        y += 2;
+    } else if (view == EV_INSERT) {
+        small(u, col_x(0), y + 4, "MODE");
+        field_y(u, 2, y, s->ins_by_pad ? "TO PAD" : "TO TRACK", f == EF_MODE);
+        cpu_meter(u, y + 4, cpu, cpu_high);
+        y += 17;
+    }
+    // CATEGORY on top: where the EFFECT field looks, for the row with the '>'.
+    small(u, col_x(0), y + 4, "CATEGORY");
+    field_y(u, 4, y, ecat_name(cat), f == EF_CAT);
+    if (view == EV_TRACK) cpu_meter(u, y + 4, cpu, cpu_high);
+    y += view == EV_INSERT ? 17 : 21;
+    // The list: column heads (small), then a row each. The picked row has the '>' and its number
+    // or letter is the SEL field; INSERT's TRACK/PAD column and EFFECT column are kept apart.
+    int c_trk = 3, c_fx = view == EV_INSERT ? 11 : 4;
+    small(u, col_x(0), y, view == EV_TRACK ? "SEND" : view == EV_INPUT ? "FX" : "ROW");
+    if (view == EV_INSERT) small(u, col_x(c_trk) + 6, y, s->ins_by_pad ? "PAD" : "TRACK");
+    small(u, col_x(c_fx) + 6, y, "EFFECT");
+    if (view == EV_INSERT && pages > 1) snprintf(v, sizeof v, "PAGE %d/%d", s->fxe_page + 1, pages), small_right(u, y, v);
+    y += 9;
+    hline(u, LCD_X, y, LCD_COLS * CELL_W);
+    int list_top = y;
+    y += view == EV_INSERT ? 2 : 3;
+    for (int i = 0; i < rows; i++, y += pitch) {
+        int t = atomic_load(row_type(s, view, i));
+        if (i == r) lcd_glyph(u, col_x(0), y, '>', LCD_FG);
+        char id[4];
+        snprintf(id, sizeof id, view == EV_TRACK ? "%c" : "%d", view == EV_TRACK ? 'A' + i : i + 1);
+        text_y(u, 2, y, id);
+        if (view == EV_INSERT) {
+            int tr = atomic_load(&s->ins.track[i]);
+            if (tr >= ENGINE_INS_PAD) snprintf(v, sizeof v, "%c%02d", 'A' + (tr - ENGINE_INS_PAD) % OS_PADS / 16, (tr - ENGINE_INS_PAD) % 16 + 1);
+            else if (tr) snprintf(v, sizeof v, "TRK %d", tr);
+            else snprintf(v, sizeof v, "---");
+            field_y(u, c_trk, y, v, i == r && f == EF_TRK + i);
+        }
+        snprintf(v, sizeof v, "%.*s", LCD_COLS - c_fx - 2, t > FX_OFF ? fx_name(t) : "OFF");
+        field_y(u, c_fx, y, v, i == r && f == EF_ROW + i);
+    }
+    if (view == EV_INSERT) { // the columns' rules
+        lcd_fill(u, col_x(c_trk) - 2, list_top - 9, 1, y - list_top + 9, LCD_FG);
+        lcd_fill(u, col_x(c_fx) - 2, list_top - 9, 1, y - list_top + 9, LCD_FG);
+    }
+    hline(u, LCD_X, y, LCD_COLS * CELL_W);
+    y += view == EV_INSERT ? 3 : 4;
+    if (view != EV_INSERT) {
+        y += 6;
+        snprintf(v, sizeof v, "%s CONTROLS", row_name(view, r, (char[24]){0}, 24));
+        small(u, col_x(0), y, type > FX_OFF ? v : "NO EFFECT: NOTHING TO SET");
+        if (pages > 1) snprintf(v, sizeof v, "PAGE %d/%d", s->fxe_page + 1, pages), small_right(u, y, v);
+        y += 11;
+    }
+    // K1-K3: this page's controls, NAME=VALUE in the ASR-10's way.
+    for (int k = 0; k < nk; k++, y += 16) {
+        int i = base + k, var = fx_is_asr(type) && i == 0;
+        snprintf(v, sizeof v, "K%d", k + 1);
+        small(u, col_x(0), y + 4, v);
+        snprintf(v, sizeof v, "%s=", fx_param_name(type, i));
+        text_y(u, 1, y, v);
+        char pv[32];
+        fx_param_text(type, i, atomic_load(row_p(s, view, r, i)), tempo(s), pv, sizeof pv);
+        int col = 1 + (int)strlen(v); // long ASR-10 names (and a VAR): the value right after the '='
+        if (!var && col < 12) col = 12;
+        pv[LCD_COLS - col - 2 > 0 ? LCD_COLS - col - 2 : 0] = 0;
+        field_y(u, col, y, pv, f == EF_K1 + k);
+    }
+    if (view == EV_INPUT && !s->input_thru) small(u, col_x(0), UI_H - 10, "INPUT THRU IS OFF: THE INPUT IS NOT HEARD");
+    ui_wake(u, 250); // the CPU readout
 }

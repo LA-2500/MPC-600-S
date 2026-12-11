@@ -18,9 +18,7 @@ static const int RES_ORDER[SEQ_RES_COUNT] = {SEQ_RES_MPC3000, SEQ_RES_MPC60, SEQ
 // Conversion and the Start recording values.
 enum { PF_BUTTONS, PF_PADS, PF_THRESH, PF_SCREEN, PF_LAYOUT, PF_RES, PF_USBOUT, PF_BPM, PF_BARS, PF_TC, PF_SWING, // page 1
        PF_LOOPCONV, PF_AUTOROOT, PF_RATE, PF_BITS, PF_AA, PF_NORM, PF_THRU, PF_MODE, PF_KNOB, PF_MUTE, // page 2
-       PF_OUTSDAW, PF_WHEEL, PF_FIELDS }; // page 3
-#define PF_PAGE2 PF_LOOPCONV
-#define PF_PAGE3 PF_OUTSDAW
+       PF_OUTSDAW, PF_ROUTING, PF_WHEEL, PF_ASRLOOK, PF_FIELDS }; // page 3
 static const char *const MODES[REC_MODES] = {"STEREO", "MONO LFT", "MONO RGT", "MONO LR"};
 static const int BITS[] = {4, 8, 12, 16};
 static const char *const KNOB_NAMES[KNOB_MODES] = {"CATCH", "JUMP", "SCALE"};
@@ -112,6 +110,8 @@ static void change(struct os *s, int f, int d, int shift) {
     case PF_MODE: s->start_mode = clampi(s->start_mode + d, 0, REC_MODES - 1); break;
     case PF_KNOB: s->knob_mode = clampi(s->knob_mode + d, 0, KNOB_MODES - 1); return;
     case PF_OUTSDAW: s->outs_daw = d > 0; return; // ON (to start): USB Indiv Out's outputs reported to the DAW
+    case PF_ASRLOOK: s->asr_look_off = d < 0; return; // ON (to start): the Effects pages in the ASR-10's purple
+    case PF_ROUTING: rack_routing(s, d > 0 ? ROUTE_CLASSIC : ROUTE_RACK); return; // SIMPLE (to start) or CLASSIC
     case PF_WHEEL: s->wheel_fields = d > 0; return; // VALUE (to start): SHIFT + turn moves the cursor; FIELD: the turn does
     case PF_MUTE: // NEXT NOTE (to start) or AT ONCE
         pthread_mutex_lock(&s->seq.lock);
@@ -123,14 +123,40 @@ static void change(struct os *s, int f, int d, int shift) {
     if (f >= PF_RATE) record_apply_start(s); // every recording page, now
 }
 
+// The three pages, by category: a heading (in the big font, so the categories stand out), then
+// its settings in the small font, in the order the cursor goes. -1 ends a category's fields.
+#define PF_HEAD(name) {-2, name}
+struct pf_line { int f; const char *text; };
+static const struct pf_line PAGE1[] = {
+    PF_HEAD("Lights and Screen"), {PF_BUTTONS, 0}, {PF_PADS, 0}, {PF_THRESH, 0}, {PF_SCREEN, 0}, {PF_LAYOUT, 0},
+    PF_HEAD("Sequencer"), {PF_RES, 0}, {PF_BPM, 0}, {PF_BARS, 0}, {PF_TC, 0}, {PF_SWING, 0}, {PF_MUTE, 0},
+    PF_HEAD("Knobs and Wheel"), {PF_KNOB, 0}, {PF_WHEEL, 0}, {-1, 0}};
+static const struct pf_line PAGE2[] = {
+    PF_HEAD("Recording Preferences"), {PF_RATE, 0}, {PF_BITS, 0}, {PF_AA, 0}, {PF_NORM, 0}, {PF_THRU, 0}, {PF_MODE, 0},
+    PF_HEAD("Sampling"), {PF_LOOPCONV, 0}, {PF_AUTOROOT, 0}, {-1, 0}};
+static const struct pf_line PAGE3[] = {
+    PF_HEAD("USB Audio"), {PF_USBOUT, 0}, {PF_OUTSDAW, 0},
+    PF_HEAD("Effects"), {PF_ROUTING, 0}, {PF_ASRLOOK, 0}, {-1, 0}};
+static const struct pf_line *const PAGES[3] = {PAGE1, PAGE2, PAGE3};
+
+// The fields of a page, in the cursor's order; how many.
+static int page_fields(int page, int *list) {
+    int n = 0;
+    for (const struct pf_line *l = PAGES[page]; l->f != -1; l++)
+        if (l->f >= 0) list[n++] = l->f;
+    return n;
+}
+
 // The page a field is on: 0, 1 or 2 (Additional Settings, 2, 3).
 static int page_of(int f) {
-    return f >= PF_PAGE3 ? 2 : f >= PF_PAGE2 ? 1 : 0;
+    for (int p = 0; p < 3; p++)
+        for (const struct pf_line *l = PAGES[p]; l->f != -1; l++)
+            if (l->f == f) return p;
+    return 0;
 }
 
 void prefs_frame(struct os *s, struct ui *u, const struct input *in) {
-    static const int FIRST[3] = {0, PF_PAGE2, PF_PAGE3}, COUNT[3] = {PF_PAGE2, PF_PAGE3 - PF_PAGE2, PF_FIELDS - PF_PAGE3};
-    int page = page_of(s->cursor_prefs);
+    int page = page_of(s->cursor_prefs), list[PF_FIELDS];
     if (input_down(in, IN_B1)) { // <MIDI>: back to MIDI Settings
         s->screen = OS_MIDI;
         s->rate_edit = 0;
@@ -139,16 +165,18 @@ void prefs_frame(struct os *s, struct ui *u, const struct input *in) {
     }
     if (input_down(in, IN_B3)) { // <Page 2>, <Page 3>, <Page 1>
         page = (page + 1) % 3;
-        s->cursor_prefs = FIRST[page];
+        page_fields(page, list);
+        s->cursor_prefs = list[0];
         s->rate_edit = 0;
         ui_wake(u, 1);
     }
-    int first = FIRST[page], count = COUNT[page];
+    int count = page_fields(page, list), at = 0;
+    while (at < count - 1 && list[at] != s->cursor_prefs) at++;
     if (in->encoder_press && s->cursor_prefs == PF_RATE && s->start_rate_set && !in->shift) {
         s->rate_edit = !s->rate_edit; // SET: the number, and back
     } else if (os_wheel_moves(s, in)) {
         s->rate_edit = 0;
-        s->cursor_prefs = first + os_cursor_step(s, in, s->cursor_prefs - first, count);
+        s->cursor_prefs = list[os_cursor_step(s, in, at, count)];
     }
     int wheel = os_wheel_value(s, in), pm = input_down(in, IN_PLUS) - input_down(in, IN_MINUS), d = wheel + pm;
     if (d) {
@@ -158,56 +186,63 @@ void prefs_frame(struct os *s, struct ui *u, const struct input *in) {
         s->fx_save_at = (s->frame_ms ? s->frame_ms : 1) + 1500; // with the other settings, in a moment
         ui_wake(u, 1);
     }
-    char v[32];
+    char v[40];
     lcd_text(u, 0, KEY_ROW, "<MIDI>");
     static const char *const NEXT[3] = {"<Page 2>", "<Page 3>", "<Page 1>"};
-    static const char *const TITLE[3] = {"Additional Settings", "Additional Settings 2", "Additional Settings 3"};
     lcd_text(u, 18, KEY_ROW, NEXT[page]);
-    lcd_rule(u, TITLE_ROW, TITLE[page]);
-    const char *labels[PF_FIELDS] = {"Button Lights:", "Pad Lights:", "Pad Thresh:", "Screen:", "Layout:", "", "USB Audio Out:", "Start BPM:", "Start Bars:",
-                                     "Start TC:", "Start Swing:", "Loop Conv:", "Root Auto-Detect:", "Sample Rate:", "Bit Rate:", "Anti-Aliasing:",
-                                     "Normalize:", "Input Thru:", "Rec Mode:", "Knob Mode:", "Track Mute:",
-                                     "Outs to DAW:", "Wheel Turn:"};
-    char bpm[12], sw[8], bars[8], thresh[8], rate[16], bits[8];
+    snprintf(v, sizeof v, "SETTINGS %d/3", page + 1);
+    lcd_small_text(u, LCD_X + 9 * CELL_W - 6, 5, v, LCD_FG);
+    const char *labels[PF_FIELDS] = {"Button Lights", "Pad Lights", "Pad Thresh", "Screen", "Layout", "Sequencer Res", "USB Audio Out", "Start BPM", "Start Bars",
+                                     "Start TC", "Start Swing", "Loop Conv", "Root Auto-Detect", "Sample Rate", "Bit Rate", "Anti-Aliasing",
+                                     "Normalize", "Input Thru", "Rec Mode", "Knob Mode", "Track Mute",
+                                     "Outs to DAW", "FX Routing", "Wheel Turn", "ASR-10 Look"};
+    char bpm[12], sw[8], bars[8], thresh[8], rate[16], bits[8], res[24];
     snprintf(thresh, sizeof thresh, "%d", s->pad_threshold);
     snprintf(bars, sizeof bars, "%d", s->start_bars);
     snprintf(bpm, sizeof bpm, "%d.%d", s->start_bpm10 / 10, s->start_bpm10 % 10);
     snprintf(sw, sizeof sw, "%d%%", seq_swing_step(&s->seq, s->start_swing, 0));
     snprintf(bits, sizeof bits, "%d", s->start_bits);
+    snprintf(res, sizeof res, "%s", RES[s->seq.res]);
     int r = s->start_rate;
     if (s->rate_edit) snprintf(rate, sizeof rate, ">%d.%02d kHz", r / 1000, r % 1000 / 10); // being changed
     else if (s->start_rate_set) snprintf(rate, sizeof rate, "SET %d.%02dk", r / 1000, r % 1000 / 10);
     else snprintf(rate, sizeof rate, "%d.%02d kHz", r / 1000, r % 1000 / 10);
     const char *values[PF_FIELDS] = {BUTTONS[s->button_lights], PADS[s->pad_lights], thresh, lcd_scheme_name(s->screen_scheme),
-                                     lcd_layout_name(s->layout), RES[s->seq.res], s->usb_out ? "ON" : "OFF", bpm, bars, seq_tc_name(s->start_tc), sw, LOOP_CONV[s->loop_conv], s->auto_root ? "ON" : "OFF", rate, bits,
+                                     lcd_layout_name(s->layout), res, s->usb_out ? "ON" : "OFF", bpm, bars, seq_tc_name(s->start_tc), sw, LOOP_CONV[s->loop_conv], s->auto_root ? "ON" : "OFF", rate, bits,
                                      s->start_aa ? "ON" : "OFF", s->start_norm ? "ON" : "OFF",
                                      s->start_thru ? "ALWAYS ON" : "OFF", MODES[s->start_mode], KNOB_NAMES[s->knob_mode],
                                      s->seq.mute_next ? "NEXT NOTE" : "AT ONCE", s->outs_daw ? "ON" : "OFF",
-                                     s->wheel_fields ? "FIELD" : "VALUE"};
-    const int rows[PF_FIELDS] = {3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 4, 12};
-    const int cols[PF_FIELDS] = {14, 14, 14, 7, 7, 14, 14, 12, 12, 12, 12, 10, 17, 14, 14, 14, 14, 14, 14, 11, 12, 13, 12};
-    for (int i = first; i < first + count; i++) {
-        lcd_text(u, 0, rows[i], labels[i]);
-        snprintf(v, sizeof v, " %s ", values[i]);
-        if (s->cursor_prefs == i) lcd_inverse(u, cols[i], rows[i], v);
-        else lcd_text(u, cols[i], rows[i], v);
-    }
-    if (page == 0) { // the resolution, and under it the machine whose timing and swing it is taken from (the setting)
-        snprintf(v, sizeof v, "Sequencer Res: %dPPQN", PPQN[s->seq.res]);
-        lcd_text(u, 0, 8, v);
-    } else if (page == 1) {
-        lcd_rule(u, 5, "Recording Starts With");
-        lcd_rule(u, 12, "Knobs, Slider and Mutes");
-    } else {
-        lcd_rule(u, 3, "USB Indiv Out");
-        lcd_text(u, 0, 6, "ON: what is on each output");
-        lcd_text(u, 0, 7, "goes to the DAW over USB");
-        lcd_text(u, 0, 8, "MIDI (LA DAW names its");
-        lcd_text(u, 0, 9, "tracks from it).");
-        lcd_text(u, 0, 10, "OFF: nothing is sent.");
-        lcd_rule(u, 11, "Jog Wheel");
-        lcd_text(u, 0, 13, s->wheel_fields ? "SHIFT + turn: the value" : "SHIFT + turn: next field");
-        lcd_rule(u, BOTTOM_ROW, 0);
+                                     s->fx_routing == ROUTE_RACK ? "V2.2" : "CLASSIC", s->wheel_fields ? "FIELD" : "VALUE", s->asr_look_off ? "OFF" : "ON"};
+    // Small lines: 10 pixels apart, the values in a column of their own; a note after some.
+    const int vx = LCD_X + 17 * 6; // past the longest label
+    int y = CELL_H + 2;
+    for (const struct pf_line *l = PAGES[page]; l->f != -1; l++) {
+        if (l->f == -2) {
+            if (y > CELL_H + 2) y += 3;
+            lcd_rule_y(u, y, l->text);
+            y += CELL_H + 2;
+            continue;
+        }
+        int f = l->f;
+        lcd_small_text(u, LCD_X, y, labels[f], LCD_FG);
+        snprintf(v, sizeof v, " %s ", values[f]);
+        int w = (int)strlen(v) * 6;
+        if (s->cursor_prefs == f) {
+            lcd_fill(u, vx - 1, y - 2, w + 1, 11, LCD_FG);
+            lcd_small_text(u, vx, y, v, LCD_BG);
+        } else {
+            lcd_small_text(u, vx, y, v, LCD_FG);
+        }
+        const char *note = 0;
+        char nb[40];
+        if (f == PF_RES) snprintf(nb, sizeof nb, "%d PPQN", PPQN[s->seq.res]), note = nb;
+        if (f == PF_WHEEL) note = s->wheel_fields ? "SHIFT+turn: the value" : "SHIFT+turn: next field";
+        if (f == PF_ASRLOOK) note = s->asr_look_off ? "Effects pages in the MPC's colours" : "Effects pages in the ASR-10's purple";
+        if (f == PF_OUTSDAW) note = "ON: the outputs' names go to the DAW";
+        if (f == PF_ROUTING) note = s->fx_routing == ROUTE_RACK ? "Mixer K1-K3: sends A-C (Effects page)" : "Track FX: KNOB FX's nine sends";
+        if (note && f != PF_RES) y += 10, lcd_small_text(u, LCD_X + 12, y, note, LCD_FG);
+        else if (note) lcd_small_text(u, vx + w + 6, y, note, LCD_FG);
+        y += 10;
     }
 }
 
@@ -231,22 +266,24 @@ void prefs_pad_lights(struct os *s, struct ui *u) {
 }
 
 void prefs_save_line(const struct os *s, char *b, size_t n) {
-    snprintf(b, n, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,1,%d", s->button_lights, s->pad_lights, s->seq.res,
+    snprintf(b, n, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,1,%d,%d,%d", s->button_lights, s->pad_lights, s->seq.res,
              s->screen_scheme, s->start_bpm10, s->start_tc, s->start_swing, s->start_bars, s->inst_gain, s->inst_bright,
              s->pad_threshold, s->loop_conv, s->start_rate, s->start_bits, s->start_aa, s->start_norm, s->start_thru, s->start_mode,
-             s->auto_root, s->knob_mode, s->usb_out, s->layout, s->usb_outs, s->outs_by_track, s->outs_keep, s->outs_layout, s->seq.mute_next, s->outs_daw, s->wheel_fields);
+             s->auto_root, s->knob_mode, s->usb_out, s->layout, s->usb_outs, s->outs_by_track, s->outs_keep, s->outs_layout, s->seq.mute_next, s->outs_daw, s->wheel_fields, s->fx_routing == ROUTE_CLASSIC ? 2 : 1, s->asr_look_off ? 2 : 1);
 }
 
 void prefs_load_line(struct os *s, const char *line) {
-    int v[30];
-    int got = sscanf(line, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3],
+    int v[32];
+    int got = sscanf(line, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3],
                      &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &v[12], &v[13], &v[14], &v[15], &v[16], &v[17], &v[18],
-                     &v[19], &v[20], &v[21], &v[22], &v[23], &v[24], &v[25], &v[26], &v[27], &v[28], &v[29]);
+                     &v[19], &v[20], &v[21], &v[22], &v[23], &v[24], &v[25], &v[26], &v[27], &v[28], &v[29], &v[30], &v[31]);
     // Track Mute: as saved from 2.0K on (the ,1 at the end). Before, AT ONCE was saved whether
     // chosen or not, so those start at NEXT NOTE, the new default.
     if (got >= 29 && v[28] == 1) s->seq.mute_next = v[26] != 0;
     if (got >= 28) s->outs_daw = v[27] != 0;
     if (got >= 30) s->wheel_fields = v[29] != 0;
+    s->fx_routing = got >= 31 && v[30] == 2 ? ROUTE_CLASSIC : ROUTE_RACK; // 2 CLASSIC; else SIMPLE, the default
+    s->asr_look_off = got >= 32 && v[31] == 2; // 2 OFF; else ON, the default
     if (got >= 26) s->outs_layout = v[25] != 0;
     if (got >= 25) s->usb_outs = v[22] != 0, s->outs_by_track = v[23] != 0, s->outs_keep = v[24] != 0;
     if (got >= 22) s->layout = clampi(v[21], 0, LAYOUTS - 1);

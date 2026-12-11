@@ -143,7 +143,9 @@ static int wheel_turn_moves(const struct os *s, const struct input *in) {
 
 int os_wheel_moves(const struct os *s, const struct input *in) {
     if (in->encoder_press) return in->shift ? -1 : 1;
-    return wheel_turn_moves(s, in) ? in->encoder : 0;
+    // One field a frame: a fast turn's 2s and 3s (and turns piling up in a frame) speed values up
+    // but would skip fields.
+    return wheel_turn_moves(s, in) ? (in->encoder > 0) - (in->encoder < 0) : 0;
 }
 
 int os_wheel_value(const struct os *s, const struct input *in) {
@@ -1630,6 +1632,7 @@ void os_load_settings(struct os *s) {
         }
     }
     fclose(f);
+    rack_routing(s, s->fx_routing); // SIMPLE: the input chain kept to its three
 }
 
 // Written straight to the card: the MPC can lose power at any moment.
@@ -3048,6 +3051,7 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
     }
     atomic_store_explicit(&s->fx.bpm10, s->seq.sequence[s->seq.current].tempo10, memory_order_relaxed); // synced delays
     atomic_store_explicit(&s->ins.bpm10, s->seq.sequence[s->seq.current].tempo10, memory_order_relaxed); // and the inserts'
+    atomic_store_explicit(&s->rack.bpm10, s->seq.sequence[s->seq.current].tempo10, memory_order_relaxed); // and the Rack's
     infx_follow_input(s); // LINE/MIC set on a record page
     s->master_dirty = 0; // Master Effects go with a project (and Autoload), not the settings: a blank start has them off
     if (s->fx_save_at && now_ms(u) >= s->fx_save_at) { // the Input Effects chain, a moment after the last change
@@ -3143,7 +3147,7 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
         s->screen == OS_MASTER || s->screen == OS_SENDS || s->screen == OS_SONG || s->screen == OS_STEP ||
         s->screen == OS_WARP || s->screen == OS_PREFS || s->screen == OS_DISK || s->screen == OS_SEQCOPY ||
         s->screen == OS_ARPEDIT || s->screen == OS_MULTI || s->screen == OS_INSERT || s->screen == OS_COPYEV ||
-        s->screen == OS_COPYBARS || s->screen == OS_OUTS) {
+        s->screen == OS_COPYBARS || s->screen == OS_OUTS || s->screen == OS_RACK) {
         if (input_down(in, IN_MUTE) && !in->shift) mute_open(s); // the Track Mute page
         if (input_down(in, IN_MUTE) && in->shift) mute_unmute_all(s, u); // UNMUTE ALL
         if (input_down(in, IN_SAMPLE_REC) && in->shift) { // the main page: back a bar. Elsewhere: help
@@ -3155,7 +3159,8 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
             else print_open(s);
         }
         if (input_down(in, IN_KNOB_FX) && !in->shift) { // Input Effects
-            if (s->screen == OS_INFX) infx_cursor_effect(s); // pressed again: Effect #
+            if (s->screen == OS_INFX && s->fx_routing == ROUTE_RACK) infx_next_view(s); // again: the next view
+            else if (s->screen == OS_INFX) infx_cursor_effect(s); // pressed again: Effect #
             else infx_open(s);
         }
         if (input_down(in, IN_SEQ)) {
@@ -3266,7 +3271,12 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
     if (!s->seq.repeat)
         for (int i = 0; i < 16; i++) s->repeat_pad[i] = 0;
     handle_pads(s, u, in);
+    { // the Effects page (SIMPLE) and Print Effects, and their help: the ASR-10's look
+        int scr = s->screen == OS_HELP ? s->help_return : s->screen;
+        lcd_set_look(!s->asr_look_off && ((scr == OS_INFX && s->fx_routing == ROUTE_RACK) || scr == OS_PRINT) ? LOOK_ASR : LOOK_MPC);
+    }
     ui_clear(u, LCD_BG);
+    lcd_backlight(u);
     if (s->usb_missing) { // USB chosen with no USB audio from a computer
         s->usb_missing = 0;
         toast(s, u, "USB audio not found");
@@ -3396,6 +3406,9 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
         break;
     case OS_INSERT:
         inserts_frame(s, u, in);
+        break;
+    case OS_RACK:
+        rack_frame(s, u, in);
         break;
     case OS_LEVELS:
         levels_frame(s, u, in);
