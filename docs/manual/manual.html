@@ -70,7 +70,7 @@
   <div class="line">MIDI PRODUCTION CENTER</div>
   <div class="rule"></div>
   <div class="model">MPC 600 S</div>
-  <div class="ver">LA Version 2.1C &middot; for the Akai MPC Sample</div>
+  <div class="ver">LA Version 2.2 &middot; for the Akai MPC Sample</div>
   <div class="book">Operator&rsquo;s Manual</div>
   <div class="by">Copyright 1987&ndash;2027</div>
 </section>
@@ -106,7 +106,7 @@
 <p>It runs from the SD card. Nothing is flashed to the MPC Sample, and the original Akai software is left untouched: remove the card and the MPC Sample starts as it came.</p>
 
 <h2>Installing and Starting</h2>
-<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.1C.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
+<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.2.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
 <ol>
   <li>Unzip it. Copy the <span class="lcd">autorun</span> folder inside to the top level of an SD card (FAT32 or exFAT), its name and files unchanged.</li>
   <li>With the MPC Sample off, put the card in and turn it on. The MPC Sample starts as usual; a few seconds later the MPC 600 S takes over the screen. The title screen shows the version, then the main sequence page.</li>
@@ -1013,7 +1013,7 @@
 </ul>
 {{shot:zones_transient|Zone Assign, TRANSIENT: a zone at every hit of a break}}
 <h2>Print Effects</h2>
-<p><span class="key">PAD FX</span> prints one effect onto a pad&rsquo;s sound: reverb on a snare, delay on a hat. Choose a Category (Reverb, EQ, Delay, Modulation, Drive/Dyn, Amp), then the Effect; <span class="key">K1</span>&ndash;<span class="key">K3</span> set its controls; Tail is AUTO or a time. <span class="key">&lt;Play&gt;</span> previews; <span class="key">&lt;Print&gt;</span> replaces the pad&rsquo;s sound, keeping the original in memory. The EQ category includes curves for kick, snare, hi-hat, clap, tom and 808.</p>
+<p><span class="key">PAD FX</span> prints one effect onto a pad&rsquo;s sound: reverb on a snare, delay on a hat. Choose a Category (ASR-10, Reverb, EQ, Delay, Modulation, Drive/Dyn, Amp), then the Effect. Category only chooses which effects the Effect field steps through: turning it never changes the effect already picked, so you can look through another category and come back; <span class="key">K1</span>&ndash;<span class="key">K3</span> set its controls; Tail is AUTO or a time. <span class="key">&lt;Play&gt;</span> previews; <span class="key">&lt;Print&gt;</span> replaces the pad&rsquo;s sound, keeping the original in memory. The EQ category includes curves for kick, snare, hi-hat, clap, tom and 808. An ASR-10 effect has more than three controls: <span class="key">SHIFT + B2</span>/<span class="key">SHIFT + B3</span> page through them, three at a time.</p>
 {{shot:print_fx|Print Effects}}
 
 <!-- ===================================================================================== -->
@@ -1068,7 +1068,36 @@
 <p>With USB Indiv Out on, the MPC 600 S also tells the computer what is on each output, over USB MIDI: whether it is mono or one side of a stereo pair, and the name of the track (or, by pad, the sound) on it. It sends this when anything changes and each time the sequence starts (Additional Settings 3, Outs to DAW, turns it off). LA DAW uses it to name its tracks and make the pairs stereo; other programs ignore it. A pad pressed by hand comes out on its part&rsquo;s output: by track, when the active track does not play that pad, it plays through the track of the sequence that does (on the same program) and has an output.</p>
 {{shot:usb_outs|USB Indiv Out, by pad}}
 
+<h2 id="fxpage">The Effects Page (V2.2)</h2>
+<p>With <strong>FX Routing: V2.2</strong> (Additional Settings 3, the setting a new install starts with), <span class="key">KNOB FX</span> opens the <strong>Effects</strong> page. It does in one place what the CLASSIC pages (Input Effects, FX Sends and Insert Effects, below) do in three. Set FX Routing to <strong>CLASSIC</strong> for those pages as they were.</p>
+<p>Across the top are three tabs, the page&rsquo;s three <strong>views</strong>. Pressing <span class="key">KNOB FX</span> again goes to the next view; so does turning the wheel with the cursor on the tabs.</p>
+<table>
+  <tr><th>View</th><th>Rows</th><th>What it is for</th></tr>
+  <tr><td>TRACK/SEND</td><td>SEND A, B, C</td><td>Three send effects shared by every track. On the mixer, <span class="key">K1</span>, <span class="key">K2</span> and <span class="key">K3</span> set the selected track&rsquo;s send to A, B and C. Only what the effect adds comes back, so a send of 0 is silence and the track is never doubled. <span class="key">B3 &lt;Mixer&gt;</span> goes to the mixer.</td></tr>
+  <tr><td>INSERT</td><td>8 rows</td><td>Effects in one track&rsquo;s (or one pad&rsquo;s) path, in series, before the fader. Each row has a TRACK/PAD column and an EFFECT column. <strong>MODE</strong> at the top chooses whether new rows go <strong>TO TRACK</strong> or <strong>TO PAD</strong>.</td></tr>
+  <tr><td>INPUT</td><td>FX 1&ndash;3</td><td>A chain on the audio input, heard through Input Thru and recorded. <strong>FX</strong> turns the chain on; <strong>INPUT</strong> picks the source; an INST input adds <strong>GAIN</strong> and <strong>BRIGHT</strong>.</td></tr>
+</table>
+{{shot:effects_asr|The Effects page, TRACK/SEND view: an ASR-10 effect on SEND A, its controls in the bottom half}}
+<h3>Two Halves</h3>
+<p>Each view is split in two halves. The <strong>top half</strong> is where effects are chosen: CATEGORY, then a row for each send, insert or input slot with its EFFECT. The <strong>bottom half</strong> holds the controls of the row picked (marked <span class="lcd">&gt;</span>). The wheel stays in its half, so getting from one row to the next never means stepping through a whole effect&rsquo;s controls.</p>
+<ul>
+  <li><span class="key">B2</span> switches halves. In the top half it reads <span class="lcd">PARAMETERS</span> and goes down to the picked row&rsquo;s controls; in the bottom half it reads <span class="lcd">EFFECT SELECT</span> and goes back up. A row with no effect says <span class="lcd">NO EFFECT: NOTHING TO SET</span>.</li>
+  <li>Turning <span class="key">K1</span>&ndash;<span class="key">K3</span> also takes the cursor to the bottom half: the knobs always set the controls shown.</li>
+  <li>Pushing the wheel goes to the next field, <span class="key">SHIFT</span> + push to the one before. In the top half that is the CATEGORY of each row and then its EFFECT, row after row; in the bottom half, each control in turn, the pages included, back round to the first.</li>
+  <li>An effect with more than three controls (every ASR-10 effect) shows them three at a time: <span class="key">SHIFT + B2</span> and <span class="key">SHIFT + B3</span> turn the page, shown as <span class="lcd">PAGE 1/4</span>. Big names (the effect, the controls and their values) are in the ASR-10&rsquo;s letters; headings and labels are in small letters.</li>
+</ul>
+<h3>Category and Effect</h3>
+<p><strong>CATEGORY</strong> sits at the top of every view: ASR-10, then the MPC 600 S&rsquo;s own Reverb, EQ, Delay, Modulation, Drive/Dyn and Amp. It is only a filter: it chooses which effects the next EFFECT turn steps through, and never changes an effect already chosen. So SEND A can be an ASR-10 reverb and SEND B a delay of ours. When the cursor moves to another row, CATEGORY follows that row&rsquo;s effect; turn it, then turn EFFECT, and EFFECT starts in the new category.</p>
+<h3>Clear</h3>
+<p><span class="key">B1 &lt;Clear&gt;</span> turns off the picked row&rsquo;s effect. It asks first, naming the effect (on INSERT the row&rsquo;s track or pad is cleared too): <span class="key">B1</span> keeps it, <span class="key">B3</span> clears it.</p>
+{{shot:effects_ask_clear|Clear asks first}}
+<h3>The CPU Meter</h3>
+<p>Every effect runs all the time on the MPC&rsquo;s processor. The meter beside CATEGORY (beside MODE on INSERT, beside FX on INPUT) shows how much of each audio block the MPC 600 S is using, voices included. There is no fixed limit on how many effects, or how many ASR-10 effects, you use: when the load passes 75% the meter shows <span class="lcd">HIGH</span>. Past that, notes and effects can start to break up; take an effect off or use a lighter one. An ASR-10 reverb costs about 7% of a block, most of ours less.</p>
+{{shot:effects_insert|INSERT view: the TRACK/PAD and EFFECT columns, MODE at the top}}
+<p>The same effects are in Print Effects (Chapter 12, Editing Sounds), so a sound can also have one printed onto it for good.</p>
+
 <h2>Input Effects</h2>
+<p><em>The pages from here to Master Effects are those of FX Routing: CLASSIC.</em></p>
 <p><span class="key">KNOB FX</span> opens Input Effects: nine effects, used in one of three ways (<strong>Type</strong>). At every power-on they start off and empty (Type INPUT, each Type on its blank first preset), whatever was used last or came with an autoload project.</p>
 <ul>
   <li><strong>INPUT</strong>: a chain on the input, heard through Input Thru and recorded. <strong>Input</strong> takes MONO L, MONO R, STEREO, INST L (a guitar or bass straight in, with its Gain and Bright beside it: see Chapter 11), the MIC, or USB (a computer&rsquo;s audio, in stereo).</li>
@@ -1102,14 +1131,14 @@
 </ul>
 {{shot:inserts_reverb|Insert Effects: an ASR Hall on track 1, using four of the eight slots}}
 <h3>Insert Slots</h3>
-<p>There are <strong>8 insert slots</strong>, shared by every track, used however you like: one track can have a chain of several, or several tracks one each. Each effect uses as many slots as it costs to run, shown after its name (<span class="lcd">ASR HALL (4)</span>):</p>
+<p>There are <strong>8 insert slots</strong>, shared by every track, used however you like: one track can have a chain of several, or several tracks one each. Each effect uses as many slots as it costs to run, shown after its name (<span class="lcd">MPC HALL (4)</span>):</p>
 <table>
   <tr><th>Slots</th><th>Effects</th></tr>
   <tr><td>1</td><td>EQs (3-band, parametric, the drum EQs, Fender EQ), compressors (Dynacomp, CS-3), the noise gate, most drives (Klon, OD-1, DS-1, Fuzz Face), JC-120, Juno chorus, flanger, Rhodes tremolo, the wahs, Speaker Sim.</td></tr>
   <tr><td>2</td><td>Amps (Bassman, AC30, JTM45, DC30, B-15), phasers (MXR, Small Stone, DP4), the Uni-Vibe, auto-wah, delays (dub, DDL, tape, analog, ping-pong, slapback), the Vinyl Sim, the MFC42 filter.</td></tr>
   <tr><td>4</td><td>Reverbs (ASR Hall, Room, Plate, Spring, Snare, Gated).</td></tr>
 </table>
-<p>So a reverb takes four of the eight at once: the top line reads <span class="lcd">Slots: 4/8 used</span>, and the bottom line <span class="lcd">Uses 4 slots: 4 left</span>. Two reverbs fill all eight; one reverb leaves room for an amp and two EQs; eight EQs or compressors fill them one each. An effect that does not fit is not taken: it says what it needs, for example <span class="lcd">ASR HALL needs 4 slots: 3 left</span>. Remove an insert, or choose a lighter effect.</p>
+<p>So a reverb takes four of the eight at once: the top line reads <span class="lcd">Slots: 4/8 used</span>, and the bottom line <span class="lcd">Uses 4 slots: 4 left</span>. Two reverbs fill all eight; one reverb leaves room for an amp and two EQs; eight EQs or compressors fill them one each. An effect that does not fit is not taken: it says what it needs, for example <span class="lcd">MPC HALL needs 4 slots: 3 left</span>. Remove an insert, or choose a lighter effect.</p>
 <p><strong>Why slots:</strong> every insert runs all the time, live, on the MPC&rsquo;s processor. The weights come from timing every effect, and the eight slots cap what the inserts can cost, whatever is chosen. Voices and sends add load of their own: many heavy S600 voices at once are the biggest part. The <strong>CPU</strong> figure on the Insert page shows how much of each audio block the MPC is taking now (voices, sends, inserts and all); keep it clear of 100%. Measured with everything at once (32 S600 voices with the ladder filter, all nine sends on heavy effects, all eight insert slots full), the inserts were the smallest part: about a seventh of what the voices take.</p>
 <p><strong>Tip:</strong> use reverb as a <strong>send</strong>, not an insert. One reverb on a send serves every track and uses no insert slots; as an insert it takes four of the eight for a single track. Good inserts are an amp on a guitar or bass track, a compressor or drive on drums, an EQ or filter to shape one sound, a phaser or chorus on keys.</p>
 
@@ -1150,7 +1179,7 @@
 <p>Every reverb has the same three controls. <strong>Decay</strong> sets how long the tail takes to fall away by 60 dB (RT60); <strong>Tone</strong> runs from dark to bright; <strong>Mix</strong> sets how much reverb is added.</p>
 <table>
   <tr><th>Effect</th><th>Decay range</th><th>Defaults (Decay/Tone/Mix)</th><th>Character</th></tr>
-  <tr><td>ASR HALL</td><td>1.2&ndash;6.0 s</td><td class="n">80 / 70 / 30</td><td>A large, dark hall based off of the Ensoniq ASR-10&rsquo;s. It has 30 ms of pre-delay and a slightly grainy tail: its output is rounded to 12 bits, as the ASR&rsquo;s own effects were coarse, but outside the loop so the tail still dies away cleanly. Built on a Freeverb-style tank of eight combs and four allpasses per side, the right side spread wider.</td></tr>
+  <tr><td>MPC HALL</td><td>1.2&ndash;6.0 s</td><td class="n">80 / 70 / 30</td><td>A large, dark hall based off of the Ensoniq ASR-10&rsquo;s. It has 30 ms of pre-delay and a slightly grainy tail: its output is rounded to 12 bits, as the ASR&rsquo;s own effects were coarse, but outside the loop so the tail still dies away cleanly. Built on a Freeverb-style tank of eight combs and four allpasses per side, the right side spread wider.</td></tr>
   <tr><td>ROOM</td><td>0.3&ndash;1.8 s</td><td class="n">60 / 80 / 35</td><td>A small room on the same tank, scaled down, with 8 ms of pre-delay. Good for putting drums in a space without washing them out.</td></tr>
   <tr><td>PLATE</td><td>0.8&ndash;5.0 s</td><td class="n">70 / 90 / 35</td><td>Dattorro&rsquo;s plate (1997): dense and smooth from the start, with slowly moving allpasses so the tail shimmers. Classic on vocals and snares.</td></tr>
   <tr><td>SPRING</td><td>1.0&ndash;4.0 s</td><td class="n">70 / 70 / 40</td><td>A delay fed back through a chain of allpasses that smear each echo into the spring&rsquo;s chirp. It is darkened, and &ldquo;boings&rdquo; on transients like an amp&rsquo;s spring tank.</td></tr>
@@ -1240,6 +1269,37 @@
   <tr><td>1073</td><td>35, 60, 110, 220 Hz</td><td>360 Hz, 700 Hz, 1.6, 3.2, 4.8, 7.2 kHz</td><td>Shelf at 12 kHz</td><td>Character taken from the Neve 1073: stepped frequencies, a broad mid, shelves with a little bump.</td></tr>
   <tr><td>4000 E</td><td>30&ndash;450 Hz</td><td>200 Hz&ndash;7 kHz, with Q</td><td>1.5&ndash;16 kHz</td><td>Character taken from the SSL 4000 E: any frequency in each band&rsquo;s range, in twelfth-octave steps, and an adjustable mid Q.</td></tr>
 </table>
+
+<h2 id="asrfx">The ASR-10 Effects: How They Were Made</h2>
+<p>The ASR-10 category holds all 50 effects of the Ensoniq ASR-10 sampler (OS 3.53), from ROM-01 HALL REVERB to ROM-50 VAN DER POL: the reverbs (hall, rooms, plates, reverse, gated, non-linear), delays, the chorus/flanger/phaser/rotary combinations, distortion, the guitar amps and speaker cabinets, pitch shifters, compressor, expanders, de-esser, ducker, EQs and the rest. Each one has the ASR-10&rsquo;s own controls, under its own names and ranges, and its own <strong>variations</strong> (VAR), the factory settings the ASR-10 calls up for each effect: 196 in all.</p>
+<p>They are not imitations. Each is the ASR-10&rsquo;s own effect program, run sample for sample as the ASR-10 runs it, and checked against it. This is how that was done.</p>
+<h3>1. What the ASR-10&rsquo;s effects are</h3>
+<p>The ASR-10&rsquo;s effects run on a separate chip, the Ensoniq <strong>ES5510</strong> (&ldquo;ESP&rdquo;), a small DSP: up to 160 instructions, run once per sample; 192 registers of 24 bits; a multiplier with a 48-bit accumulator; and a delay memory of 16-bit words. Each effect is a program for that chip plus the registers it starts with. The ASR-10&rsquo;s main processor loads them, and when a control is turned it writes new values into some of the registers (a decay time, a filter coefficient, a delay length), sometimes rewriting a few program words too.</p>
+<h3>2. Watching the ASR-10 work</h3>
+<p>The ASR-10 was run in an emulator: its main processor running Ensoniq&rsquo;s OS, and an exact model of the ES5510. The emulator was driven by script, pressing the ASR-10&rsquo;s own buttons, the way a person would: select an effect, go to its page, move to a control, press up or down. For each effect the tools recorded:</p>
+<ul>
+  <li><strong>The program.</strong> The chip&rsquo;s 160 instruction words, its registers and its memory set-up, dumped as the OS loaded them.</li>
+  <li><strong>The controls.</strong> Every field the screen shows, in order, with its name and its range (tools/asr/stops.py).</li>
+  <li><strong>What each control writes.</strong> Each control was swept: its value pressed all the way down and then all the way up, one step at a time, and for each value shown on the screen the registers the OS wrote were recorded (tools/asr/sweepall.py). That gives, for every control, a table: value &rarr; the register values the ASR-10 itself uses. Nothing was fitted to a curve or guessed; a control at 37 writes what the ASR-10 writes at 37.</li>
+  <li><strong>The variations.</strong> Each VAR was selected and every register recorded (tools/asr/varstops.py), since a variation&rsquo;s values are set more finely than the numbers on the screen show.</li>
+  <li><strong>The inputs.</strong> Which bus each effect takes its sound from, by sending noise into BUS1 and BUS2 and measuring what came out.</li>
+</ul>
+<h3>3. Turning a program into C</h3>
+<p>A converter (tools/asr/esp2c.py) turns each ES5510 program into one C function that runs one sample, exactly as the chip does. The chip is pipelined: a multiply&rsquo;s result arrives one instruction later, a memory read two later. The converter works all of that out ahead of time and writes the instructions out in order, so only the arithmetic is left when it runs. The arithmetic is the chip&rsquo;s own: 24-bit registers that saturate as the chip&rsquo;s do, the 48-bit accumulator and its shifts, the 16-bit delay memory and its addressing. A second tool (tools/asr/gen.py) writes each effect&rsquo;s controls, tables and variations alongside it.</p>
+<h3>4. Checking it</h3>
+<p>Every converted program was run beside the emulator&rsquo;s ES5510 on the same input and compared, sample for sample: 200,000 samples each (300,000 for the hall). All 50 came out <strong>bit-exact</strong>, every sample identical. Then all 196 variations were checked the same way, through the tables and the program together: all bit-exact too.</p>
+<h3>5. Running it on the MPC 600 S</h3>
+<ul>
+  <li>The ASR-10&rsquo;s effects run at 29,762 Hz (two at 44.1 kHz). The MPC 600 S runs each at its own rate, with a 13 kHz low-pass and cubic resampling in and out, so it hears what the ASR-10 heard and sounds as the ASR-10 sounds.</li>
+  <li>As a send, the effect&rsquo;s dry path is set to zero (in its own registers), so only what it adds comes back. As an insert or on the input, its MIX controls work as on the ASR-10.</li>
+  <li>INPUT chooses BUS1, BUS2 or BUS1+2, as the ASR-10&rsquo;s buses. BUS3 controls are not shown: nothing comes in on BUS3.</li>
+  <li>Only the converted programs and their tables run on the MPC. The emulator is a tool on a computer and never runs on the MPC, and no part of Ensoniq&rsquo;s ROMs is included.</li>
+</ul>
+<h3>What is not the same</h3>
+<ul>
+  <li>The ASR-10&rsquo;s modulation sources (WHEEL, pressure, LFO and the like, the MOD SRC fields) are not ported: there are no ASR-10 voices for them to follow.</li>
+  <li>A control moved away from its variation takes the swept value for the number shown. The variation itself is exact; one step away is exactly what the ASR-10 writes for that number.</li>
+</ul>
 
 <!-- ===================================================================================== -->
 <h1 class="chapter" id="ch15"><small>Chapter 15</small>Saving, Loading and Exporting</h1>
@@ -1407,7 +1467,7 @@
   <li><strong>Loop Conv</strong> (Live Loop Conversion): how a Live Looper take becomes a sound at its Pitch, Sample Rate, Bit Rate, Anti-Aliasing and Normalize. <strong>IMMEDIATE</strong> (the default) or <strong>AFTER 1ST LOOP</strong>, which suits longer takes; see Live Looper in Chapter 3.</li>
   <li><strong>Root Auto-Detect</strong>: ON (the default) finds a sound&rsquo;s Root Note (S600 Main page) when it is loaded or recorded onto a pad of an S600 or S600 MULTI program, from the note in its name and the pitch heard in it (Chapters 9 and 10). OFF leaves it at C4.</li>
 </ul>
-<p><strong>Recording Starts With</strong>: one set of starting values for every recording page: Sample New Sound, Audiotrack Record, Convert Sample, Resample and Live Looper. They are what each page has at power-on, and changing one here sets it on all of them at once. Each page can still be changed on its own afterwards, for that take.</p>
+<p><strong>Recording Preferences</strong>: one set of starting values for every recording page: Sample New Sound, Audiotrack Record, Convert Sample, Resample and Live Looper. They are what each page has at power-on, and changing one here sets it on all of them at once. Each page can still be changed on its own afterwards, for that take.</p>
 <table>
   <tr><th>Field</th><th>Choices</th><th>Default</th></tr>
   <tr><td>Sample Rate</td><td>The wheel steps through the slider&rsquo;s rates (7.00, 11.02, 22.05, 26.04, 29.76 and 44.10 kHz), then <strong>SET</strong>. On SET, push the wheel in: the number shows as <span class="lcd">&gt;29.76 kHz</span> and the wheel changes it to any rate the recording pages take (7.0 to 44.1 kHz in half-kHz steps, with the classic rates among them). Push again when done; turning back past SET returns to the slider&rsquo;s rates.</td><td>29.76 kHz</td></tr>
@@ -1419,6 +1479,8 @@
   <tr><td>Knob Mode</td><td>How K1&ndash;K3 and the slider take over a value, on every page. <strong>CATCH</strong>: nothing moves until the knob reaches the value (or passes it), so nothing jumps. <strong>JUMP</strong>: the value goes to where the knob is at once. <strong>SCALE</strong>: the value moves from where it is, in step with the knob, faster or slower so that the two meet at the ends of the knob&rsquo;s travel.</td><td>CATCH</td></tr>
   <tr><td>Track Mute</td><td>When a track mute or solo is heard (the Track Mute page, the Track Mixer, UNMUTE ALL). <strong>AT ONCE</strong>: a muted track goes on playing its notes unheard, so a loop cut by a mute comes back where it is. <strong>NEXT NOTE</strong>: a mute lets the sound playing end, and an unmute waits for the track&rsquo;s next note. (On the Track Mixer, a mute cuts the sound at once either way.)</td><td>NEXT NOTE</td></tr>
   <tr><td>Outs to DAW</td><td>(Page 3) With USB Indiv Out on, the MPC 600 S tells the computer what is on each output over USB MIDI: one short message (SysEx), when anything changes and at each Start. LA DAW names its tracks and makes the pairs stereo from it; other programs ignore it (one recording SysEx from the MPC&rsquo;s port may keep it in a MIDI part). <strong>OFF</strong>: nothing extra is sent.</td><td>ON</td></tr>
+  <tr><td>FX Routing</td><td>(Page 3, under Effects) <strong>V2.2</strong> (to start): <span class="key">KNOB FX</span> opens the Effects page, and the mixer&rsquo;s K1&ndash;K3 set each track&rsquo;s sends A&ndash;C (see <a href="#fxpage">The Effects Page</a>). <strong>CLASSIC</strong>: KNOB FX&rsquo;s nine Track FX sends, FX Sends and Insert Effects as before 2.2.</td><td>V2.2</td></tr>
+  <tr><td>ASR-10 Look</td><td>(Page 3) <strong>ON</strong> (to start): the Effects pages in the ASR-10&rsquo;s purple. <strong>OFF</strong>: in the screen colours chosen.</td><td>ON</td></tr>
   <tr><td>Wheel Turn</td><td>(Page 3, under Jog Wheel) <strong>VALUE</strong> (to start): turning the wheel changes the value under the cursor, and turning it with <span class="key">SHIFT</span> held moves the cursor, as pushing the wheel does. <strong>FIELD</strong>: the other way: the turn moves the cursor, <span class="key">SHIFT</span> + turn changes the value. Saved with the settings.</td></tr>
 </table>
 {{shot:prefs2|Additional Settings, page 2: a Sample Rate being SET}}
@@ -1428,7 +1490,7 @@
 <p><strong>Layout: 2000XL</strong> (Additional Settings) gives every page the look of the MPC2000XL&rsquo;s screen, at the MPC 600 S&rsquo;s size: the XL&rsquo;s letters, the key labels drawn as tabs, and dotted lines. With <strong>Screen: MPC2000</strong> it takes the XL&rsquo;s colour too. What the pages do stays the same; a few are laid out as on the XL. <strong>DEFAULT</strong> is the MPC 600 S&rsquo;s own look.</p>
 {{shot:prefs_layout|Additional Settings: Layout}}
 <ul>
-  <li><strong>Start-up</strong>: <span class="lcd">MPC 600 S Version 2.1C</span> in the middle of the screen, nothing else.</li>
+  <li><strong>Start-up</strong>: <span class="lcd">MPC 600 S Version 2.2</span> in the middle of the screen, nothing else.</li>
   <li><strong>The main page</strong>: the sequence and <span class="lcd">Now:</span> on top; under them tempo, time signature, Timing, Count, Loop and Bars; the track under the dotted line. <span class="key">B1</span>&ndash;<span class="key">B3</span> read TrMUTE, Tr &minus; and Tr + (the same keys as on DEFAULT), and the knobs are listed along the bottom: <span class="lcd">K1:Track K2:BPM K3:Pgm</span>. Pick another sequence while one plays and <span class="lcd">Next:</span> shows beside the counter, with its number and name, until it starts.</li>
   <li><strong>Track Mute</strong>: the XL&rsquo;s grid of track names, 16 at a time. A playing track sits on a bar; a muted one is plain; a track with nothing on it reads <span class="lcd">(Unused)</span>.</li>
   <li><strong>Save and Load</strong>: the XL&rsquo;s pictures. SAVE: the MPC, an arrow marked SAVE, and the card (marked SD). LOAD: the card, an arrow marked LOAD, and the MPC.</li>
