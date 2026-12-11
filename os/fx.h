@@ -160,6 +160,8 @@ int fx_rack_init(struct fx_rack *r); // 0, or -1 with no memory for the buffers
 void fx_rack_free(struct fx_rack *r);
 void fx_rack_copy(struct fx_rack *to, const struct fx_rack *from); // the settings only
 int fx_is_asr(int type); // an ASR-10 effect
+int fx_step_classic(int type, int d, int cat); // CLASSIC: ours then the ASR-10's; cat -1 all, FX_CATS the ASR-10's
+int fx_cat_classic(int type);                  // fx_cat_of, or FX_CATS for an ASR-10 effect
 int fx_param_count(int type); // its controls: 3 for ours, more for an ASR effect (in pages of 3)
 int fx_param_lo(int type, int i); // a control's range: 0..127 for ours
 int fx_param_hi(int type, int i);

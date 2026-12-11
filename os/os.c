@@ -1178,7 +1178,7 @@ static void sync_in(struct os *s, struct ui *u, int byte) {
     if (span <= 0) return;
     int tempo10 = (int)((double)s->clk_n / 24.0 * 60000.0 / (double)span * 10.0 + 0.5);
     pthread_mutex_lock(&s->seq.lock);
-    int *t = &s->seq.sequence[s->seq.current].tempo10;
+    int *t = seq_tempo_ref(&s->seq);
     if (tempo10 >= 300 && tempo10 <= 3000 && abs(tempo10 - *t) > 3) *t = tempo10;
     pthread_mutex_unlock(&s->seq.lock);
     s->clk_t0 = now, s->clk_n = 0;
@@ -1599,11 +1599,13 @@ void os_load_settings(struct os *s) {
             snprintf(s->home_dir, sizeof s->home_dir, "%s", line + strlen(SETTING_HOME));
         if (strncmp(line, SETTING_MIDI, strlen(SETTING_MIDI)) == 0) {
             struct midi_settings m = s->midi;
-            int n = sscanf(line + strlen(SETTING_MIDI), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+            int tsrc = 0, t10 = 1200;
+            int n = sscanf(line + strlen(SETTING_MIDI), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
                            &m.ext, &m.base, &m.recv, &m.sync, &m.local, &m.thru, &m.sustain, &m.foot, &m.mixer_cc,
                            &m.cc_target, &m.cc[0], &m.cc[1], &m.cc[2], &m.cc[3], &m.cc[4], &m.cc[5], &m.cc[6], &m.usb,
-                           &m.sync_in, &m.foot_chn, &m.foot_cc, &m.foot_pol, &m.fader_cc);
-            if (n == 17 || n == 19 || n == 22 || n == 23) s->midi = m; // 22: before the Fader CC
+                           &m.sync_in, &m.foot_chn, &m.foot_cc, &m.foot_pol, &m.fader_cc, &tsrc, &t10);
+            if (n == 17 || n == 19 || n == 22 || n == 23 || n == 25) s->midi = m; // 22: before the Fader CC; 23: before Tempo Source
+            if (n == 25) s->seq.tempo_master = tsrc == 1, s->seq.master10 = t10 >= 300 && t10 <= 3000 ? t10 : 1200;
             s->midi.fader_cc = s->midi.fader_cc < -1 || s->midi.fader_cc > 127 ? 0 : s->midi.fader_cc; // 17: before USB MIDI; 19: before the footswitch's own
             s->midi.foot = s->midi.foot < 0 || s->midi.foot >= FOOT_MODES ? FOOT_PLAY : s->midi.foot;
             s->midi.foot_chn = s->midi.foot_chn < 0 || s->midi.foot_chn > 16 ? 0 : s->midi.foot_chn;
@@ -1645,7 +1647,8 @@ static int save_settings(const struct os *s) {
     fprintf(f, "%s%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", SETTING_MIDI, m->ext, m->base, m->recv, m->sync, m->local, m->thru,
             m->sustain, m->foot, m->mixer_cc, m->cc_target);
     for (int c = 0; c < MCC_COUNT; c++) fprintf(f, ",%d", m->cc[c]);
-    fprintf(f, ",%d,%d,%d,%d,%d,%d", m->usb, m->sync_in, m->foot_chn, m->foot_cc, m->foot_pol, m->fader_cc);
+    fprintf(f, ",%d,%d,%d,%d,%d,%d,%d,%d", m->usb, m->sync_in, m->foot_chn, m->foot_cc, m->foot_pol, m->fader_cc,
+            s->seq.tempo_master, s->seq.master10);
     fprintf(f, "\n%s%d", SETTING_INPUT, s->input_src);
     char fx[1600];
     infx_save_line(s, fx, sizeof fx);
@@ -2976,7 +2979,7 @@ static void held_note_log(struct os *s, const struct input *in) {
     pthread_mutex_lock(&s->seq.lock);
     struct seq *sq = &s->seq;
     fprintf(f, "Sequencer mode %d, pos %.1f, abs %.1f, tempo %.1f, TC %d, track %d\n", sq->mode, sq->pos, sq->abs,
-            sq->sequence[sq->current].tempo10 / 10.0, sq->tc, sq->track + 1);
+            seq_tempo(sq) / 10.0, sq->tc, sq->track + 1);
     fprintf(f, "\nReleases waiting (%d): slot key, ticks from now\n", sq->npending);
     for (int i = 0; i < sq->npending && i < 200; i++)
         fprintf(f, "  %s slot %d key %d in %.1f\n", sq->pending[i].midi ? "MIDI" : "pad", sq->pending[i].note, sq->pending[i].key,
@@ -3049,9 +3052,9 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
         s->seq.audio_take = taking, s->seq.loop_after = after;
         pthread_mutex_unlock(&s->seq.lock);
     }
-    atomic_store_explicit(&s->fx.bpm10, s->seq.sequence[s->seq.current].tempo10, memory_order_relaxed); // synced delays
-    atomic_store_explicit(&s->ins.bpm10, s->seq.sequence[s->seq.current].tempo10, memory_order_relaxed); // and the inserts'
-    atomic_store_explicit(&s->rack.bpm10, s->seq.sequence[s->seq.current].tempo10, memory_order_relaxed); // and the Rack's
+    atomic_store_explicit(&s->fx.bpm10, seq_tempo(&s->seq), memory_order_relaxed); // synced delays
+    atomic_store_explicit(&s->ins.bpm10, seq_tempo(&s->seq), memory_order_relaxed); // and the inserts'
+    atomic_store_explicit(&s->rack.bpm10, seq_tempo(&s->seq), memory_order_relaxed); // and the Rack's
     infx_follow_input(s); // LINE/MIC set on a record page
     s->master_dirty = 0; // Master Effects go with a project (and Autoload), not the settings: a blank start has them off
     if (s->fx_save_at && now_ms(u) >= s->fx_save_at) { // the Input Effects chain, a moment after the last change

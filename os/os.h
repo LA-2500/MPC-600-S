@@ -18,7 +18,7 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.2"
+#define OS_NUMBER "2.2A"
 #define OS_VERSION "LA Version " OS_NUMBER " (12/11/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
@@ -433,6 +433,7 @@ struct os {
     // Input Effects (KNOB FX): a chain of up to FX_SLOTS on the live input.
     struct fx_chain fx;
     int infx_slot, cursor_infx, infx_preset, infx_edited, infx_return;
+    int infx_ppage, ins_ppage;    // CLASSIC: the page of 3 controls shown (an ASR-10 effect has more)
     int infx_kind;                // the preset Type: guitar, bass, keyboard, other
     int infx_line;                // Input when it is not MIC: FXIN_MONO_L, MONO_R or STEREO
     int64_t fx_save_at;           // when to write the chain to the card, or 0
@@ -468,6 +469,8 @@ struct os {
     int cursor_step, step_return, step_armed;
     int step_grid, step_row;      // Step Edit's Grid view (Shift + SEQ again), and its selected pad row
     int step_mnote, step_mtop;    // the Grid on a MIDI track: the selected note, and the note on the top row
+    int step_rows8;               // the Grid shows 8 rows (taller), not 16 (SHIFT + B3)
+    int grid_nudge, nudge_ticks;  // the Grid's Nudge window open (SHIFT + B2 on a note); ticks, - earlier + later
     // Warp: the page (0 Warp, 1 S-Series), its settings, the render under way and its result.
     int warp_page, warp_cursor, warp_return, warp_pad, warp_dirty;
     int warp_pct, warp_pitch, warp_fine, warp_bars;

@@ -117,6 +117,22 @@ int fx_step(int type, int d, int cat) {
     return at < 0 ? FX_OFF : ORDER[at];
 }
 
+// CLASSIC's lists: ours in ORDER, then the ASR-10 effects. cat -1 is all of them, FX_CATS the
+// ASR-10 ones only, any other one of ours.
+int fx_step_classic(int type, int d, int cat) {
+    if (cat >= 0 && cat < FX_CATS) return fx_step(type, d, cat);
+    int ours = FX_OURS - 1, n = ours + ASR_COUNT;
+    int at = type >= FX_OURS && type < FX_OURS + ASR_COUNT ? ours + type - FX_OURS : position(type);
+    int lo = cat == FX_CATS ? ours : -1;
+    at += d;
+    at = at < lo ? lo : at > n - 1 ? n - 1 : at;
+    return at < 0 ? FX_OFF : at < ours ? ORDER[at] : FX_OURS + at - ours;
+}
+
+int fx_cat_classic(int type) {
+    return type >= FX_OURS && type < FX_OURS + ASR_COUNT ? FX_CATS : fx_cat_of(type);
+}
+
 static const struct asr_fx *asr_of(int type) {
     return type >= FX_OURS && type < FX_COUNT && type - FX_OURS < ASR_COUNT ? &ASR_FX[type - FX_OURS] : 0;
 }

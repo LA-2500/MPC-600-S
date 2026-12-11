@@ -313,7 +313,8 @@ static const struct {
     {OS_TC, -1, "Timing Correct",
      "Note value and Swing for recording, Shift timing to push notes early or late.\n"
      "Move Existing: corrects notes already recorded over the range; press pads to pick which.\n"
-     "K1 Swing, K2 Shift amount, K3 the Move Existing track.\f"
+     "K1 Swing, K2 Shift amount, K3 the Move Existing track.\n"
+     "Track: left of 1 is ALL TRACKS: Move Existing corrects every track at once.\f"
      "Shift+Pad 10 turns Timing Correct off and back on.\n"
      "Shift+Pad 14 opens this page."},
     {OS_METRO, -1, "Metronome",
@@ -381,6 +382,9 @@ static const struct {
      "On those fields B2 is <Learn>: press it, then the pedal. Its channel, CC and polarity "
      "are set from that one press.\n"
      "The bottom line shows what the pedal last sent, to check it is getting through.\f"
+     "Tempo Source: SEQUENCE (to start): each sequence plays at its own BPM. MASTER: every "
+     "sequence plays at Master BPM, set here or with the main page's BPM (it shows (MST)); "
+     "change it while playing.\f"
      "<CC>: Mixer CC, the mixer under MIDI CC.\n"
      "<Notes>: the note each pad sends and answers to. <Learn> on either listens for one."},
     {OS_CCMAP, -1, "CC Map",
@@ -432,7 +436,9 @@ static const struct {
      "TRACK/MIXER starts on USER TEMPLATE: nine blank sends to make your own. Save it as "
      "TRACK FX on Save/Load.\f"
      "<Select> moves through the effects; Effect # sets one; K1-K3 its controls.\n"
-     "INPUT and PAD: one reverb and one delay at most.\f"
+     "INPUT and PAD: one reverb and one delay at most (the ASR-10 effects: no limit).\n"
+     "Effect #: ours, then the 50 ASR-10 effects. Those have more controls: 3 a page, Shift + "
+     "B2/B3 turn it (or the wheel walks on).\f"
      "Wah Pedal: the mod wheel, or the slider with the cursor on Pedal.\n"
      "Input: INST L for a guitar or bass straight into the left input: mono, with Gain "
      "(0-30 dB) and Brt (Bright: puts back the treble a passive pickup loses). A buffer pedal "
@@ -453,7 +459,8 @@ static const struct {
      "Getting here: SHIFT + Pad 9 (the mixer), a pad to pick the track, B3 (FX Sends), "
      "then SHIFT + B3. B1 <Back>: FX Sends.\n"
      "B3 <Add>: an insert at the end of this track's chain (an EQ to start). B2 <Remove>: the "
-     "one shown.\f"
+     "one shown.\n"
+     "Category ASR-10 (after AMP): the ASR-10 effects, 4 slots each; Shift + B2/B3 page their controls.\f"
      "Insert slots: there are 8, shared by every track. Each effect uses as many as it costs "
      "to run, shown after its name, e.g. MPC HALL (4):\n"
      "1 slot: EQs, compressors, the gate, most drives, the Juno chorus, flanger, wahs, the "
@@ -511,7 +518,10 @@ static const struct {
      "selects its row only. - and + step Now. B1 <Insert> puts a note in (full level); on a "
      "note it reads <Delete>.\f"
      "Shift + wheel moves Now a tick at a time. On a note, Shift + B1 <Ghost> makes it soft (48), "
-     "<Full> puts it back to 127. B2/B3 a page."},
+     "<Full> puts it back to 127. B2/B3 a page.\f"
+     "- and + stop on any note between the steps (one played off the grid) and pick its row.\n"
+     "Shift + B2 <Nudge> on a note: the wheel sets the ticks, - EARLIER, + LATER; B3 <Do it>.\n"
+     "Shift + B3: 8 pads, taller rows (the half the selected row is in), or back to 16."},
     {OS_WARP, -1, "Warp",
      "Changes the selected pad's length and pitch apart. K1 length, K2 pitch, K3 fine.\n"
      "Bars: how long the loop is, for its BPM. <Seq BPM> fits it to the sequence.\f"

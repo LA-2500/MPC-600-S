@@ -7377,7 +7377,7 @@ static void test_tc_knobs(void) {
     in.knob_moved[2] = 1, in.knob[2] = 0;
     for (int i = 0; i < 3; i++) os.knob_last[i] = 64;
     frame(&in);
-    CHECK(os.seq.swing == 75 && os.seq.shift_ticks == SEQ_PPQ / 2 - 1 && os.tc_track == 0 && os.cursor_tc == 4);
+    CHECK(os.seq.swing == 75 && os.seq.shift_ticks == SEQ_PPQ / 2 - 1 && os.tc_track == -1 && /* knob all the way left: ALL TRACKS */ os.cursor_tc == 4);
     os.seq.res = SEQ_RES_SP1200;
     in = blank();
     in.knob_moved[0] = 1, in.knob[0] = 60; // about 61%: the SP12's 63
@@ -8238,6 +8238,128 @@ static void test_layout_xl(const char *shot_dir) {
 
 // The main page's Now: a field, the wheel seeks a beat, - and + a bar (stopped). SHIFT + PLAY
 // records from there, and a count-in drops in at Now, not at bar 1.
+// 2.2A: Timing Correct ALL TRACKS; the Grid's -/+ stop on notes off the grid, SHIFT+B2 Nudge,
+// SHIFT+B3 8 rows; SHIFT+B1 on the main page solos the track; MIDI Settings Tempo Source MASTER.
+static void test_v22a(const char *shot_dir) {
+    seq_fresh();
+    load_pad(0);
+    struct seq *sq = &os.seq;
+    sq->tc = TC_16;
+    int step = seq_tc_grid(sq->tc);
+    // Timing Correct, ALL TRACKS: left of track 1
+    seq_add_note(sq, 0, 0, 5, 0, 100, 10);
+    seq_add_note(sq, 0, 1, step + 3, 1, 100, 10);
+    os.screen = OS_MAIN;
+    seq_tc_open(&os);
+    os.cursor_tc = 4;
+    struct input in = blank();
+    in.encoder = -1;
+    frame(&in);
+    CHECK(os.tc_track == -1);
+    if (shot_dir) write_shot(shot_dir, "tc_all_tracks");
+    tap(IN_B3); // <Move Existing>
+    CHECK(sq->sequence[0].track[0].notes[0].tick == 0 && sq->sequence[0].track[1].notes[0].tick == (uint32_t)step);
+    // The Grid: + stops on a note between the steps, and picks its row
+    seq_fresh();
+    sq->tc = TC_16;
+    struct seq_track *k = &sq->sequence[0].track[0];
+    seq_add_note(sq, 0, 0, 7, 4, 127, 10);
+    os.screen = OS_STEP, os.step_grid = 1, os.step_tick = 0, os.step_row = 0, os.bank = 0, os.levels_on = 0;
+    tap(IN_PLUS);
+    CHECK(os.step_tick == 7 && os.step_row == 4);
+    tap(IN_PLUS);
+    CHECK(os.step_tick == (uint32_t)step);
+    tap(IN_MINUS);
+    CHECK(os.step_tick == 7);
+    tap(IN_MINUS);
+    CHECK(os.step_tick == 0);
+    tap(IN_PLUS);
+    // SHIFT + B2 <Nudge>: 3 ticks LATER, then <Do it>
+    shift_tap(IN_B2);
+    CHECK(os.grid_nudge == 1);
+    in = blank(), in.encoder = 2;
+    frame(&in);
+    tap(IN_PLUS); // LATER
+    CHECK(os.nudge_ticks == 3 && os.step_tick == 7); // the window has the keys: Now stays
+    if (shot_dir) write_shot(shot_dir, "grid_nudge");
+    tap(IN_B3);
+    CHECK(os.grid_nudge == 0 && k->notes[0].tick == 10 && os.step_tick == 10);
+    shift_tap(IN_B2);
+    tap(IN_MINUS); // EARLIER
+    tap(IN_B1);    // <Cancel>
+    CHECK(os.grid_nudge == 0 && k->notes[0].tick == 10);
+    shift_tap(IN_B2);
+    tap(IN_MINUS);
+    tap(IN_B3);
+    CHECK(k->notes[0].tick == 7);
+    // SHIFT + B3: 8 rows, again 16
+    shift_tap(IN_B3);
+    CHECK(os.step_rows8 == 1);
+    os.step_row = 4;
+    frame(&in);
+    if (shot_dir) write_shot(shot_dir, "grid_8rows");
+    shift_tap(IN_B3);
+    CHECK(os.step_rows8 == 0);
+    // Main page SHIFT + B1: solo the active track; the track stays on
+    os.screen = OS_MAIN, sq->track = 2;
+    shift_tap(IN_B1);
+    CHECK(sq->sequence[0].track[2].solo == 1 && sq->sequence[0].track[2].on == 1);
+    in = blank(), in.held = 1u << IN_SHIFT, in.shift = 1;
+    frame(&in);
+    if (shot_dir) write_shot(shot_dir, "main_solo");
+    shift_tap(IN_B1);
+    CHECK(sq->sequence[0].track[2].solo == 0);
+    // Tempo Source MASTER: every sequence at the master BPM; the BPM field sets it
+    sq->sequence[0].tempo10 = 900, sq->sequence[1].tempo10 = 1500;
+    sq->tempo_master = 1, sq->master10 = 1000;
+    CHECK(seq_tempo(sq) == 1000);
+    sq->current = 1;
+    CHECK(seq_tempo(sq) == 1000);
+    *seq_tempo_ref(sq) = 1100;
+    CHECK(sq->master10 == 1100 && sq->sequence[1].tempo10 == 1500);
+    os.screen = OS_MIDI, os.cursor_midi = 6;
+    in = blank();
+    frame(&in);
+    if (shot_dir) write_shot(shot_dir, "midi_tempo_master");
+    sq->tempo_master = 0;
+    CHECK(seq_tempo(sq) == 1500);
+    sq->current = 0;
+    // CLASSIC: the ASR-10 effects after ours in Effect, their controls 3 a page
+    int routing = os.fx_routing;
+    rack_routing(&os, ROUTE_CLASSIC);
+    os.screen = OS_INFX, os.infx_mode = FXM_INPUT, os.infx_slot = 0, os.cursor_infx = 7; // I_FX
+    atomic_store(&os.fx.type[0], fx_step(FX_OFF, 1000, -1)); // the last of ours
+    in = blank(), in.encoder = 1;
+    frame(&in);
+    CHECK(atomic_load(&os.fx.type[0]) == FX_A_HALL && os.infx_ppage == 0);
+    CHECK(fx_param_count(FX_A_HALL) > 3);
+    if (shot_dir) write_shot(shot_dir, "classic_asr");
+    shift_tap(IN_B3);
+    CHECK(os.infx_ppage == 1);
+    os.cursor_infx = 8; // I_1: the 4th control
+    int before = atomic_load(&os.fx.p[0][3]);
+    in = blank(), in.encoder = 1;
+    frame(&in);
+    CHECK(atomic_load(&os.fx.p[0][3]) != before || fx_param_hi(FX_A_HALL, 3) == before);
+    shift_tap(IN_B2);
+    CHECK(os.infx_ppage == 0 && atomic_load(&os.fx.type[0]) == FX_A_HALL); // not <Clear>
+    // Inserts: Category ASR-10
+    os.mixer_track = 0;
+    inserts_open(&os);
+    tap(IN_B3); // <Add>
+    os.ins_cursor = 1; // INS_CAT
+    in = blank(), in.encoder = 10;
+    frame(&in);
+    int ins_t = -1;
+    for (int i = 0; i < FX_INSERTS; i++)
+        if (atomic_load(&os.ins.track[i]) == 1) ins_t = atomic_load(&os.ins.type[i]);
+    CHECK(fx_is_asr(ins_t));
+    if (shot_dir) write_shot(shot_dir, "classic_asr_insert");
+    for (int i = 0; i < FX_INSERTS; i++) atomic_store(&os.ins.track[i], 0), atomic_store(&os.ins.type[i], FX_OFF);
+    for (int i = 0; i < FX_SLOTS; i++) atomic_store(&os.fx.type[i], FX_OFF);
+    rack_routing(&os, routing);
+}
+
 static void test_now_seek(void) {
     seq_fresh();
     load_pad(0);
@@ -11761,6 +11883,7 @@ int main(int argc, char **argv) {
     test_s600_automation();
     test_mute_recording();
     test_now_seek();
+    test_v22a(argc > 1 ? argv[1] : 0);
     test_zoomed_knobs();
     test_loop_in_sequence();
     test_swing_tables();

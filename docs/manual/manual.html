@@ -70,7 +70,7 @@
   <div class="line">MIDI PRODUCTION CENTER</div>
   <div class="rule"></div>
   <div class="model">MPC 600 S</div>
-  <div class="ver">LA Version 2.2 &middot; for the Akai MPC Sample</div>
+  <div class="ver">LA Version 2.2A &middot; for the Akai MPC Sample</div>
   <div class="book">Operator&rsquo;s Manual</div>
   <div class="by">Copyright 1987&ndash;2027</div>
 </section>
@@ -106,7 +106,7 @@
 <p>It runs from the SD card. Nothing is flashed to the MPC Sample, and the original Akai software is left untouched: remove the card and the MPC Sample starts as it came.</p>
 
 <h2>Installing and Starting</h2>
-<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.2.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
+<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.2A.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
 <ol>
   <li>Unzip it. Copy the <span class="lcd">autorun</span> folder inside to the top level of an SD card (FAT32 or exFAT), its name and files unchanged.</li>
   <li>With the MPC Sample off, put the card in and turn it on. The MPC Sample starts as usual; a few seconds later the MPC 600 S takes over the screen. The title screen shows the version, then the main sequence page.</li>
@@ -214,7 +214,9 @@
 <h2>The Main Page</h2>
 <p><span class="key">SEQ</span> opens the main page: <strong>Play/Record</strong> at the top (sequence, tempo, bars, time signature, loop) and <strong>Track Data</strong> under it (track, type, on/off, MIDI channel, velocity %, program). The <span class="lcd">Now:</span> line shows the position as bar.beat.tick.</p>
 <p><strong>Now</strong> is a field too: move the cursor onto it (it is last after Pgm; on the 2000XL layout, after the sequence). Stopped, the wheel moves it a beat at a time (a tick at a time turned fine), and <span class="key">&minus;</span> and <span class="key">+</span> a bar. <span class="key">PLAY</span> still starts at the beginning; <span class="key">SHIFT + PLAY</span> starts at Now, so with <span class="key">SEQ REC</span> armed it records from there.</p>
-<p>The knobs are labelled at the bottom: <span class="key">K1</span> the track, <span class="key">K2</span> the tempo (whole BPM), <span class="key">K3</span> the track&rsquo;s program. The slider steps through the tracks. <span class="key">B1</span> turns the track on or off; <span class="key">B2</span> and <span class="key">B3</span> step to the track before and after. <span class="key">SHIFT + B3</span> opens Copy Sequence (Chapter 6). Hold <span class="key">SHIFT</span> and the key labels change to show these: B2 reads <span class="lcd">&lt;Rename&gt;</span>, B3 <span class="lcd">&lt;Copy&gt;</span>.</p>
+<p>The knobs are labelled at the bottom: <span class="key">K1</span> the track, <span class="key">K2</span> the tempo (whole BPM), <span class="key">K3</span> the track&rsquo;s program. The slider steps through the tracks. <span class="key">B1</span> turns the track on or off; <span class="key">B2</span> and <span class="key">B3</span> step to the track before and after. <span class="key">SHIFT + B1</span> <strong>solos</strong> the active track: while any track is soloed, only the soloed tracks are heard (press it again to take the solo off; it is the same solo as the mixer&rsquo;s). <span class="key">SHIFT + B3</span> opens Copy Sequence (Chapter 6). Hold <span class="key">SHIFT</span> and the key labels change to show these: B1 reads <span class="lcd">&lt;Solo&gt;</span> (dark while the track is soloed), B2 <span class="lcd">&lt;Rename&gt;</span>, B3 <span class="lcd">&lt;Copy&gt;</span>.</p>
+<p>With <strong>Tempo Source: MASTER</strong> (MIDI Settings) the BPM field reads <span class="lcd">(MST)</span> instead of <span class="lcd">(SEQ)</span>: it shows and sets the master tempo, which every sequence plays at.</p>
+{{shot:main_solo|The main page with SHIFT held: B1 &lt;Solo&gt;, the track soloed}}
 <h3>Renaming</h3>
 <p>Put the cursor on <strong>Seq</strong>, <strong>Trk</strong> or <strong>Pgm</strong> and press <span class="key">SHIFT + B2</span> to rename the sequence, the track or the track&rsquo;s program. The wheel sets the highlighted letter, <span class="key">&minus;</span> and <span class="key">+</span> move along the name (up to 16 letters), <span class="key">ERASE</span> takes out a letter and <span class="key">SHIFT + ERASE</span> the whole name, <span class="key">B3 &lt;OK&gt;</span> keeps it and <span class="key">B1 &lt;Cancel&gt;</span> leaves the old name. A MIDI track&rsquo;s Pgm is a program number, so it has no name to change.</p>
 <p>While a <strong>track</strong> is being renamed, the pads type words, for quick names: pad 1 Kick, 2 Snare, 3 HiHat, 4 Bass, 5 Piano, 6 Lead, 7 EP, 8 Strings, 9 Perc, 10 Synth, 11 FX, 12 Vocal, 13 Scratch, 14 808, 15 Sample, 16 Drums. The word goes in at the highlighted letter and replaces the rest of the name; the cursor then waits one space after it, so a second pad adds a second word (pad 8 then pad 14 gives &ldquo;Strings 808&rdquo;). To start over, move back to the first letter with <span class="key">&minus;</span> and press a pad. The pads play no sound while the rename box is open, and the box shows <span class="lcd">Pads type words</span> as a reminder. Renaming a sequence or a program does not use the pads.</p>
@@ -351,6 +353,7 @@
 <h2>Timing Correct</h2>
 <p><span class="key">SHIFT + Pad 14</span> opens the Timing Correct page; <span class="key">SHIFT + Pad 10</span> turns it off and back on. As you record, each note moves to the nearest step of the <strong>Note value</strong>: 1/4, 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T, 1/64, 1/64T, or OFF. <strong>Shift timing</strong> then moves every note a few ticks earlier or later. <strong>Move Existing</strong> applies all of this to notes already recorded, over a range of bars, for all notes or the pads you press.</p>
 <p>The knobs: <strong>K1</strong> Swing (in SP12 mode, the SP12&rsquo;s six settings), <strong>K2</strong> Shift amount, <strong>K3</strong> the Move Existing track. Each takes the cursor to its field, as Knob Mode sets.</p>
+<p><strong>Track</strong> starts on the active track. Turn it left of track 1 for <span class="lcd">0-ALL TRACKS</span>: Move Existing then corrects every track of the sequence at once, over the same range and pads (K3 all the way left does the same).</p>
 {{shot:timing_correct|The Timing Correct page}}
 
 <h2>How Swing Works</h2>
@@ -514,10 +517,15 @@
   <li>A filled diamond is a note; a hollow one is a soft note (velocity under 64). Where several notes share a row and a moment (a chord), a <strong>music note</strong> marks them, and the top line reads, for example, <span class="lcd">3 notes</span>.</li>
   <li><span class="key">&minus;</span> and <span class="key">+</span> step Now back and on, playing what is there. The wheel picks the row. <span class="key">B2 &lt;&lt;Page</span> and <span class="key">B3 Page&gt;&gt;</span> go 16 steps back or on.</li>
   <li><span class="key">B1 &lt;Insert&gt;</span> puts the selected row&rsquo;s note in at Now, at full level (127). Where the cursor is on a note, B1 reads <span class="lcd">&lt;Delete&gt;</span> and takes it out; where a music note is, all of them. Hold <span class="key">SHIFT</span> on a note and B1 reads <span class="lcd">&lt;Ghost&gt;</span>: it makes it a ghost note (velocity 48, a hollow diamond); on a ghost note it reads <span class="lcd">&lt;Full&gt;</span> and puts it back to 127. <span class="key">SHIFT</span> + the wheel moves Now a tick at a time, to put a note off the step. (With 16 Levels Velocity the rows are the velocities, so Ghost is off there.)</li>
+  <li><strong>Notes off the grid.</strong> <span class="key">&minus;</span> and <span class="key">+</span> stop on any note that lies between two steps (one played in live with Timing Correct off, or nudged), so you can always get the cursor onto it. Where the selected row has no note at that moment, the row of the note found is picked. The next press goes on to the step.</li>
+  <li><span class="key">SHIFT + B2 &lt;Nudge&gt;</span> on a note opens the <strong>Nudge Note</strong> window: the wheel sets how many ticks (1 to 384), <span class="key">&minus;</span> EARLIER and <span class="key">+</span> LATER. <span class="key">B3 &lt;Do it&gt;</span> moves the note(s) under the cursor by that much and Now goes with them, so the cursor stays on the note; <span class="key">B1 &lt;Cancel&gt;</span> leaves it. Undo puts it back. The window remembers the last amount.</li>
+  <li><span class="key">SHIFT + B3 &lt;8 Pads&gt;</span> shows 8 rows, twice as tall, for an easier view: the half of the bank the selected row is in (A01&ndash;A08 or A09&ndash;A16); moving the row past it turns to the other half. Again (<span class="lcd">&lt;16 Pads&gt;</span>) for all 16.</li>
   <li>A pad selects its row; it does not put a note in (B1 does), so a stray press changes nothing.</li>
   <li>While the sequence plays, the Grid follows it: it shows the page the play position is on, turning the page as it goes, with a line and a marker on the ruler where it is, and the top line reads <span class="lcd">Play</span> and the position. Stopped, it goes back to Now&rsquo;s page.</li>
 </ul>
 {{shot:step_grid|Step Edit: the Grid}}
+{{shot:grid_nudge|The Grid: Nudge Note}}
+{{shot:grid_8rows|The Grid with 8 pads}}
 {{shot:step_grid_play|The Grid while the sequence plays}}
 <p>What the rows are depends on the track:</p>
 <ul>
@@ -1116,6 +1124,8 @@
   <tr><td>Vibe Drive, Phase 90, Funk Auto-Wah, Wah Pedal</td><td>Modulation and wah over a driven or clean amp</td></tr>
 </table>
 {{shot:input_fx|Input Effects}}
+<p><strong>The ASR-10 effects in CLASSIC.</strong> Turning <strong>Effect</strong> past the last of our own effects goes on to all 50 ASR-10 effects (the same ones as the V2.2 Effects page, described in <a href="#asrfx">How the ASR-10 effects were made</a>). They have more than three controls (VAR, the variation, first), so they are shown three at a time: the bottom line reads <span class="lcd">Page 1/4 SHIFT+B2/B3</span>, and <span class="key">SHIFT + B2</span> / <span class="key">SHIFT + B3</span> turn the page (the key labels read <span class="lcd">&lt;Page</span> and <span class="lcd">Page&gt;</span> while SHIFT is held), or keep turning the wheel past the last control shown. K1&ndash;K3 are the three on the page. The one-reverb, one-delay limit of INPUT and PAD does not count the ASR-10 effects.</p>
+{{shot:classic_asr|Input Effects (CLASSIC) with the ASR-10 Hall Reverb}}
 <p>The same effects are used by Print Effects, Input Effects, Track Effects and Pad Effects. They are described in full in <a href="#fxref">The Effects in Detail</a> below.</p>
 
 <h2>Insert Effects</h2>
@@ -1125,11 +1135,13 @@
 <ul>
   <li><span class="key">B3 &lt;Add&gt;</span> puts an insert at the end of the track&rsquo;s chain (an EQ to start); <span class="key">B2 &lt;Remove&gt;</span> takes out the one shown.</li>
   <li><strong>Insert</strong> picks which of the chain is shown; <strong>Category</strong> and <strong>Effect</strong> choose it (every Print Effects / Input Effects effect); <span class="key">K1</span>&ndash;<span class="key">K3</span> (or the wheel) set its three controls.</li>
+  <li>Category <strong>ASR-10</strong> (after AMP) holds the 50 ASR-10 effects; Effect also reaches them past the last of ours. Each uses 4 slots. Their controls come three at a time: <span class="key">SHIFT + B2</span> / <span class="key">SHIFT + B3</span> turn the page (<span class="lcd">P1/4</span> at the bottom right), or the wheel walks on into the next.</li>
   <li>The inserts work before the fader: an amp or compressor hears the track at full level, whatever the fader is doing, and the fader sets the level after it.</li>
   <li>A reverb or delay&rsquo;s tail rings on after the track&rsquo;s notes stop.</li>
   <li>Inserts are saved with the project and play in exports and mixdowns.</li>
 </ul>
 {{shot:inserts_reverb|Insert Effects: an ASR Hall on track 1, using four of the eight slots}}
+{{shot:classic_asr_insert|Insert Effects: Category ASR-10}}
 <h3>Insert Slots</h3>
 <p>There are <strong>8 insert slots</strong>, shared by every track, used however you like: one track can have a chain of several, or several tracks one each. Each effect uses as many slots as it costs to run, shown after its name (<span class="lcd">MPC HALL (4)</span>):</p>
 <table>
@@ -1413,6 +1425,8 @@
 <h2>MIDI Settings</h2>
 <p><span class="key">SHIFT + Pad 8</span>: Ext and USB MIDI, Base and Receive channels, Sync (send or receive MIDI clock), Local Mode, Soft Thru, and the sustain pedal (normal, to duration, or footswitch).</p>
 <p><strong>Sync: RECEIVE</strong> follows the MIDI clock from the port set in <strong>Sync In</strong> (EXT for the MIDI IN jack, USB for a computer): its Start, Continue and Stop work the sequence, and the sequence is kept locked to the clocks as they come, a little faster or slower as needed, waiting when they stop. The tempo shown follows within a beat of a start. PLAY on the MPC still plays on its own until a clock comes. <strong>SEND</strong> sends Start, clocks and Stop with the sequence.</p>
+<p><strong>Tempo Source</strong> (under Sync): <strong>SEQUENCE</strong>, to start, plays each sequence at its own stored BPM, as always. <strong>MASTER</strong> plays every sequence at one master tempo, set in <strong>Master BPM</strong> just under it (whole BPM steps; the main page&rsquo;s BPM field, K2 and tap tempo set it too, in tenths). It can be changed while the sequence plays and is followed at once. Sequences loaded or switched to keep their own BPM stored but play at the master&rsquo;s; set Tempo Source back to SEQUENCE and each plays at its own again. Both are saved with the settings.</p>
+{{shot:midi_tempo_master|MIDI Settings: Tempo Source MASTER}}
 <p><strong>Footswitch</strong>: with Sustain set to FOOTSWITCH, a pedal works the transport instead of holding notes. Most footswitches reach the MPC through a MIDI keyboard or controller, which sends the pedal as a MIDI CC (usually 64, the sustain pedal) on its own channel. Four more fields, under Footswitch, make it work with whatever is sending it:</p>
 <table>
   <tr><th>Field</th><th>What it does</th><th>Default</th></tr>

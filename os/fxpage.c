@@ -19,7 +19,7 @@
 #define SAVE_DELAY_MS 2000 // the chain is written this long after the last change
 
 static double tempo(const struct os *s) {
-    int t = s->seq.sequence[s->seq.current].tempo10;
+    int t = seq_tempo(&s->seq);
     return t > 0 ? t / 10.0 : 120;
 }
 
@@ -531,11 +531,11 @@ static int first_of_kind(int kind) {
 // A chain has one reverb and one delay at most: a type is blocked from a slot while another
 // slot has one of its kind. Track/Mixer's nine sends are side by side, so there it is free.
 static int blocked(const struct os *s, int slot, int type) {
-    int c = fx_cat_of(type);
+    int c = fx_cat_classic(type); // the ASR-10 effects: no limit
     if (type == FX_OFF || (c != FXC_REVERB && c != FXC_DELAY) || s->infx_mode == FXM_TRACK) return 0;
     for (int i = 0; i < FX_SLOTS; i++) {
         int t = atomic_load((atomic_int *)&s->fx.type[i]);
-        if (i != slot && t != FX_OFF && fx_cat_of(t) == c) return 1;
+        if (i != slot && t != FX_OFF && fx_cat_classic(t) == c) return 1;
     }
     return 0;
 }
@@ -800,6 +800,7 @@ static void input_step(struct os *s, int d) {
 }
 
 static void effects_frame(struct os *s, struct ui *u, const struct input *in);
+static void param_set(struct os *s, struct ui *u, int view, int r, int type, int k, int v);
 
 void infx_frame(struct os *s, struct ui *u, const struct input *in) {
     if (s->fx_routing == ROUTE_RACK) { // SIMPLE: the Effects page
@@ -811,18 +812,35 @@ void infx_frame(struct os *s, struct ui *u, const struct input *in) {
     if (input_down(in, IN_B1)) { // <Select>: the next effect (Shift: the one before)
         sl = s->infx_slot = (sl + (in->shift ? FX_SLOTS - 1 : 1)) % FX_SLOTS;
         if (s->cursor_infx < I_FX) s->cursor_infx = I_FX;
+        s->infx_ppage = 0;
         knobs_free(s);
     }
-    if (input_down(in, IN_B2)) { // <Clear>: this one
-        slot_set(s, sl, FX_OFF, 0);
-        edit = 1;
-    }
-    if (input_down(in, IN_B3)) { // <Bypass>: the whole chain
-        atomic_store(&c->on, !atomic_load(&c->on));
-        changed(s, u);
-    }
     int type = atomic_load(&c->type[sl]), p[3];
+    // An effect with more than 3 controls (the ASR-10's) shows them 3 at a time: SHIFT + B2/B3 turn the page.
+    int np = type > FX_OFF ? fx_param_count(type) : 0, pages = np > 3 ? (np + 2) / 3 : 1;
+    s->infx_ppage = clamp(s->infx_ppage, 0, pages - 1);
+    if (in->shift && pages > 1 && (input_down(in, IN_B2) || input_down(in, IN_B3))) {
+        s->infx_ppage = clamp(s->infx_ppage + (input_down(in, IN_B3) ? 1 : -1), 0, pages - 1);
+        knobs_free(s);
+    } else {
+        if (input_down(in, IN_B2)) { // <Clear>: this one
+            slot_set(s, sl, FX_OFF, 0);
+            edit = 1;
+        }
+        if (input_down(in, IN_B3)) { // <Bypass>: the whole chain
+            atomic_store(&c->on, !atomic_load(&c->on));
+            changed(s, u);
+        }
+    }
+    type = atomic_load(&c->type[sl]);
+    int base = s->infx_ppage * 3, shown = np - base < 3 ? np - base : 3; // the controls on this page
     int moves = os_wheel_moves(s, in);
+    if (moves && type > FX_OFF && s->cursor_infx == I_1 + shown - 1 && moves > 0 && s->infx_ppage < pages - 1) {
+        s->infx_ppage++, s->cursor_infx = I_1, moves = 0, knobs_free(s); // on through the controls
+    } else if (moves < 0 && type > FX_OFF && s->cursor_infx == I_1 && s->infx_ppage > 0) {
+        s->infx_ppage--, s->cursor_infx = I_3, moves = 0, knobs_free(s);
+    }
+    base = s->infx_ppage * 3, shown = np - base < 3 ? np - base : 3;
     if (moves) {
         for (int guard = 0; guard < I_FIELDS; guard++) {
             s->cursor_infx = (s->cursor_infx + (moves < 0 ? I_FIELDS - 1 : 1)) % I_FIELDS;
@@ -830,10 +848,11 @@ void infx_frame(struct os *s, struct ui *u, const struct input *in) {
             if ((s->cursor_infx == I_GAIN || s->cursor_infx == I_BRIGHT) && (s->infx_mode != FXM_INPUT || s->input_src != INPUT_INST))
                 continue; // Gain and Bright: only for INST
             if (type == FX_OFF && s->cursor_infx > I_FX) continue; // no controls shown
+            if (s->cursor_infx >= I_1 + shown) continue; // the last page's fewer
             break;
         }
     }
-    for (int k = 0; k < 3; k++) p[k] = atomic_load(&c->p[sl][k]);
+    for (int k = 0; k < 3; k++) p[k] = k < shown ? atomic_load(&c->p[sl][base + k]) : 0;
     int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d) switch (s->cursor_infx) {
         case I_TYPE:
@@ -874,9 +893,9 @@ void infx_frame(struct os *s, struct ui *u, const struct input *in) {
             // Steps over the reverbs while another slot has one, and the same for delays.
             int t = type, skipped = 0;
             for (int n = d > 0 ? d : -d; n > 0; n--) {
-                int next = fx_step(t, d > 0 ? 1 : -1, -1);
+                int next = fx_step_classic(t, d > 0 ? 1 : -1, -1); // ours, then the ASR-10's
                 while (next != t && blocked(s, sl, next)) {
-                    int after = fx_step(next, d > 0 ? 1 : -1, -1);
+                    int after = fx_step_classic(next, d > 0 ? 1 : -1, -1);
                     skipped = 1;
                     if (after == next) {
                         next = t;
@@ -888,23 +907,24 @@ void infx_frame(struct os *s, struct ui *u, const struct input *in) {
             }
             if (skipped) os_toast(s, u, "1 reverb, 1 delay max");
             if (t != type) {
-                slot_set(s, sl, t, 0), knobs_free(s), edit = 1;
+                slot_set(s, sl, t, 0), knobs_free(s), edit = 1, s->infx_ppage = 0;
                 if (t != FX_OFF) atomic_store(&c->on, 1);
             }
             break;
         }
-        default: {
-            int *v = &p[s->cursor_infx - I_1];
-            *v = clamp(*v + d, 0, 127);
-            atomic_store(&c->p[sl][s->cursor_infx - I_1], *v);
-            edit = 1;
+        default: { // in the control's own range (an ASR-10 VAR loads its variation)
+            int k = base + s->cursor_infx - I_1;
+            if (k < np) param_set(s, u, EV_INPUT, sl, type, k, atomic_load(&c->p[sl][k]) + d), edit = 1;
         }
         }
-    if (type != FX_OFF) {
-        int k = knob_params(s, in, p);
+    if (type != FX_OFF) { // K1-K3: this page's controls, through 0..127
+        int q[3], was[3];
+        for (int j = 0; j < 3; j++) was[j] = q[j] = j < shown ? fx_param_to127(type, base + j, atomic_load(&c->p[sl][base + j])) : 0;
+        int k = knob_params(s, in, q);
         if (k >= 0) {
-            for (int j = 0; j < 3; j++) atomic_store(&c->p[sl][j], p[j]);
-            s->cursor_infx = I_1 + k;
+            for (int j = 0; j < shown; j++)
+                if (q[j] != was[j]) param_set(s, u, EV_INPUT, sl, type, base + j, fx_param_from127(type, base + j, q[j]));
+            if (k < shown) s->cursor_infx = I_1 + k;
             edit = 1;
         }
     }
@@ -916,11 +936,15 @@ void infx_frame(struct os *s, struct ui *u, const struct input *in) {
     }
 
     type = atomic_load(&c->type[sl]);
-    for (int k = 0; k < 3; k++) p[k] = atomic_load(&c->p[sl][k]);
+    np = type > FX_OFF ? fx_param_count(type) : 0, pages = np > 3 ? (np + 2) / 3 : 1;
+    s->infx_ppage = clamp(s->infx_ppage, 0, pages - 1);
+    base = s->infx_ppage * 3, shown = np - base < 3 ? np - base : 3;
+    if (s->cursor_infx >= I_1 + shown && s->cursor_infx > I_FX) s->cursor_infx = shown > 0 ? I_1 + shown - 1 : I_FX;
+    for (int k = 0; k < 3; k++) p[k] = k < shown ? atomic_load(&c->p[sl][base + k]) : 0;
     char v[40];
     lcd_text(u, 0, KEY_ROW, "<Select>");
-    lcd_text(u, 9, KEY_ROW, "<Clear>");
-    lcd_text(u, 18, KEY_ROW, "<Bypass>");
+    lcd_text(u, 9, KEY_ROW, in->shift && pages > 1 ? "<Page" : "<Clear>");
+    lcd_text(u, 18, KEY_ROW, in->shift && pages > 1 ? "Page>" : "<Bypass>");
     lcd_rule(u, TITLE_ROW, TITLES[s->infx_mode]);
     lcd_text(u, 0, 3, "Type:");
     draw_field(u, 5, 3, MODES[s->infx_mode], s->cursor_infx == I_TYPE);
@@ -962,17 +986,20 @@ void infx_frame(struct os *s, struct ui *u, const struct input *in) {
     snprintf(v, sizeof v, "Effect %d:", sl + 1);
     lcd_text(u, 0, 10, v);
     draw_field(u, 9, 10, fx_name(type), s->cursor_infx == I_FX);
-    for (int i = 0; i < 3; i++) {
-        if (type == FX_OFF) break;
+    for (int i = 0; i < shown; i++) {
         if (type == FX_WAH && i == 0) snprintf(v, sizeof v, "K1/Slider Pedal:");
-        else snprintf(v, sizeof v, "K%d %s:", i + 1, fx_param_name(type, i));
+        else snprintf(v, sizeof v, "K%d %.11s:", i + 1, fx_param_name(type, base + i));
         lcd_text(u, 0, 11 + i, v);
-        fx_param_text(type, i, p[i], tempo(s), v, sizeof v);
+        fx_param_text(type, base + i, p[i], tempo(s), v, sizeof v);
+        if (strlen(v) > 9) v[9] = 0;
         draw_field(u, type == FX_WAH && i == 0 ? 16 : 15, 11 + i, v, s->cursor_infx == I_1 + i);
     }
     if (type == FX_OFF && s->cursor_infx > I_FX) s->cursor_infx = I_FX;
     if (!s->input_thru && s->infx_mode == FXM_INPUT) lcd_text(u, 0, BOTTOM_ROW, "Input Thru OFF: not heard");
-    else lcd_rule(u, BOTTOM_ROW, 0);
+    else if (pages > 1) {
+        snprintf(v, sizeof v, "Page %d/%d SHIFT+B2/B3", s->infx_ppage + 1, pages);
+        lcd_rule(u, BOTTOM_ROW, v);
+    } else lcd_rule(u, BOTTOM_ROW, 0);
     ui_wake(u, 250); // the CPU readout
 }
 
@@ -1179,7 +1206,7 @@ static int fitting(struct os *s, int slot, int from, int d, int cat, struct ui *
     int t = from, tried = 0;
     while (tried++ < FX_COUNT) {
         if (t > FX_OFF && fx_insert_weight(t) <= free_slots) return t;
-        int next = fx_step(t, d, cat);
+        int next = fx_step_classic(t, d, cat);
         if (next == t) break;
         t = next;
     }
@@ -1232,47 +1259,71 @@ void inserts_frame(struct os *s, struct ui *u, const struct input *in) {
     int t = s->mixer_track;
     if (t / 16 != s->bank) t = s->mixer_track = s->bank * 16 + t % 16 < SEQ_TRACKS ? s->bank * 16 + t % 16 : SEQ_TRACKS - 1;
     int chain[FX_INSERTS], n = chain_of(s, t, chain);
-    if (input_down(in, IN_B3)) ins_add(s, u, t); // <Add>: at the end of this channel's chain
-    if (input_down(in, IN_B2) && n) ins_remove(s, t); // <Remove> the one shown
+    if (input_down(in, IN_B3) && !in->shift) ins_add(s, u, t); // <Add>: at the end of this channel's chain
+    if (input_down(in, IN_B2) && !in->shift && n) ins_remove(s, t); // <Remove> the one shown
     n = chain_of(s, t, chain);
     if (s->ins_sel >= n) s->ins_sel = n ? n - 1 : 0;
     int slot = n ? chain[s->ins_sel] : -1, type = slot >= 0 ? atomic_load(&s->ins.type[slot]) : FX_OFF;
-    s->ins_cursor = os_cursor_step(s, in, s->ins_cursor, INS_FIELDS);
+    // More than 3 controls (an ASR-10 effect): SHIFT + B2/B3 turn their page; the wheel walks on into the next.
+    int np = type > FX_OFF ? fx_param_count(type) : 0, pages = np > 3 ? (np + 2) / 3 : 1;
+    if (s->ins_ppage >= pages) s->ins_ppage = pages - 1;
+    if (s->ins_ppage < 0) s->ins_ppage = 0;
+    int base = s->ins_ppage * 3, shown = np - base < 3 ? np - base : 3;
+    int mv = os_wheel_moves(s, in);
+    if (mv > 0 && s->ins_cursor == INS_P1 + shown - 1 && s->ins_ppage < pages - 1) {
+        s->ins_ppage++, s->ins_cursor = INS_P1;
+    } else if (mv < 0 && s->ins_cursor == INS_P1 && s->ins_ppage > 0) {
+        s->ins_ppage--, s->ins_cursor = INS_P3;
+    } else {
+        s->ins_cursor = os_cursor_step(s, in, s->ins_cursor, INS_FIELDS);
+        if (s->ins_cursor >= INS_P1 + shown) s->ins_cursor = mv > 0 ? INS_SEL : shown > 0 ? INS_P1 + shown - 1 : INS_FX;
+    }
+    base = s->ins_ppage * 3, shown = np - base < 3 ? np - base : 3;
     int d = (os_ctl_busy(s) ? 0 : os_wheel_value(s, in)) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS); // not the knobs' shaking
     if (d && slot >= 0) {
         switch (s->ins_cursor) {
-        case INS_SEL: s->ins_sel = clampi_ins(s->ins_sel + d, 0, n - 1); break;
-        case INS_CAT: {
-            int cat = clampi_ins(fx_cat_of(type) + d, 0, FX_CATS - 1);
-            if (cat != fx_cat_of(type)) {
-                int to = fitting(s, slot, fx_cat_first(cat), 1, cat, u);
-                if (to > 0) set_type(s, slot, to);
+        case INS_SEL: s->ins_sel = clampi_ins(s->ins_sel + d, 0, n - 1), s->ins_ppage = 0; break;
+        case INS_CAT: { // ours' categories, then ASR-10
+            int cat = clampi_ins(fx_cat_classic(type) + d, 0, FX_CATS);
+            if (cat != fx_cat_classic(type)) {
+                int to = fitting(s, slot, cat == FX_CATS ? FX_OURS : fx_cat_first(cat), 1, cat, u);
+                if (to > 0) set_type(s, slot, to), s->ins_ppage = 0;
             }
             break;
         }
         case INS_FX: {
-            int next = fx_step(type, d, -1);
+            int next = fx_step_classic(type, d, -1);
             if (next > FX_OFF && next != type) {
                 int to = fitting(s, slot, next, d > 0 ? 1 : -1, -1, u);
-                if (to > 0) set_type(s, slot, to);
+                if (to > 0) set_type(s, slot, to), s->ins_ppage = 0;
             }
             break;
         }
         default: {
-            int k = s->ins_cursor - INS_P1;
-            atomic_store(&s->ins.p[slot][k], clampi_ins(atomic_load(&s->ins.p[slot][k]) + d, 0, 127));
+            int k = base + s->ins_cursor - INS_P1;
+            if (k < np) param_set(s, u, EV_INSERT, slot, type, k, atomic_load(&s->ins.p[slot][k]) + d);
             break;
         }
         }
     }
-    for (int k = 0; k < 3 && slot >= 0; k++) // K1-K3: the three controls
-        if (in->knob_moved[k]) atomic_store(&s->ins.p[slot][k], in->knob[k]), s->ins_cursor = INS_P1 + k;
+    if (in->shift && pages > 1 && (input_down(in, IN_B2) || input_down(in, IN_B3)))
+        s->ins_ppage = clampi_ins(s->ins_ppage + (input_down(in, IN_B3) ? 1 : -1), 0, pages - 1);
+    base = s->ins_ppage * 3, shown = np - base < 3 ? np - base : 3;
+    for (int k = 0; k < shown && slot >= 0; k++) // K1-K3: this page's three controls
+        if (in->knob_moved[k])
+            param_set(s, u, EV_INSERT, slot, type, base + k, fx_param_from127(type, base + k, in->knob[k])), s->ins_cursor = INS_P1 + k;
     type = slot >= 0 ? atomic_load(&s->ins.type[slot]) : FX_OFF;
+    np = type > FX_OFF ? fx_param_count(type) : 0, pages = np > 3 ? (np + 2) / 3 : 1;
+    if (s->ins_ppage >= pages) s->ins_ppage = pages - 1;
+    base = s->ins_ppage * 3, shown = np - base < 3 ? np - base : 3;
 
     char line[LCD_COLS + 16], v[32];
     lcd_text(u, 0, KEY_ROW, "<Back>");
-    if (n) lcd_text(u, 8, KEY_ROW, "<Remove>");
-    lcd_text(u, 21, KEY_ROW, "<Add>");
+    if (in->shift && pages > 1) lcd_text(u, 8, KEY_ROW, "<Page"), lcd_text(u, 21, KEY_ROW, "Page>");
+    else {
+        if (n) lcd_text(u, 8, KEY_ROW, "<Remove>");
+        lcd_text(u, 21, KEY_ROW, "<Add>");
+    }
     snprintf(line, sizeof line, "Trk:%c%02d %-.14s", 'A' + t / 16, t + 1, s->seq.sequence[s->seq.current].track[t].name);
     lcd_text(u, 0, 1, line);
     lcd_rule(u, TITLE_ROW, "Insert Effects");
@@ -1290,14 +1341,15 @@ void inserts_frame(struct os *s, struct ui *u, const struct input *in) {
         for (int f = 0; f < INS_FIELDS; f++) {
             int row = 6 + f + (f >= INS_P1);
             char lab[24];
-            if (f >= INS_P1) snprintf(lab, sizeof lab, "K%d %s:", f - INS_P1 + 1, fx_param_name(type, f - INS_P1));
+            if (f >= INS_P1 + shown) break;
+            if (f >= INS_P1) snprintf(lab, sizeof lab, "K%d %.10s:", f - INS_P1 + 1, fx_param_name(type, base + f - INS_P1));
             else snprintf(lab, sizeof lab, "%s", labels[f]);
             if (f == INS_SEL) snprintf(v, sizeof v, " %d of %d ", s->ins_sel + 1, n);
-            else if (f == INS_CAT) snprintf(v, sizeof v, " %s ", fx_cat_name(fx_cat_of(type)));
+            else if (f == INS_CAT) snprintf(v, sizeof v, " %s ", fx_is_asr(type) ? "ASR-10" : fx_cat_name(fx_cat_of(type)));
             else if (f == INS_FX) snprintf(v, sizeof v, " %s (%d) ", fx_name(type), fx_insert_weight(type));
             else {
                 char pv[16];
-                fx_param_text(type, f - INS_P1, atomic_load(&s->ins.p[slot][f - INS_P1]), atomic_load(&s->ins.bpm10) / 10.0, pv, sizeof pv);
+                fx_param_text(type, base + f - INS_P1, atomic_load(&s->ins.p[slot][base + f - INS_P1]), atomic_load(&s->ins.bpm10) / 10.0, pv, sizeof pv);
                 snprintf(v, sizeof v, " %s ", pv);
             }
             int col = f >= INS_P1 ? 14 : (int)strlen(lab);
@@ -1311,6 +1363,10 @@ void inserts_frame(struct os *s, struct ui *u, const struct input *in) {
         int w = fx_insert_weight(type); // what this one costs, and what is left
         snprintf(line, sizeof line, "Uses %d slot%s: %d left", w, w == 1 ? "" : "s", FX_INSERT_SLOTS - used);
         lcd_text(u, 0, 13, line);
+        if (pages > 1) { // SHIFT + B2/B3 turn it
+            snprintf(line, sizeof line, "P%d/%d", s->ins_ppage + 1, pages);
+            lcd_text(u, LCD_COLS - (int)strlen(line), 13, line);
+        }
     } else {
         lcd_text(u, 0, 7, "8 insert slots, shared by");
         lcd_text(u, 0, 8, "every track. Each effect");
