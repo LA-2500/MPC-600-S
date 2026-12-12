@@ -7596,7 +7596,7 @@ static void test_xpm(const char *shot_dir) {
         k = blank(), k.pad_hit[1] = 90, os_frame(&now, &k, &os); // an empty pad: nothing
         render(64);
         CHECK(os.lp_pad[1].pad == 1 && !os.lp_pad[1].s && voices() == 0);
-        k = blank(), k.shift = 1, k.held = 1u << IN_SHIFT | 1u << IN_B1, k.down = 1u << IN_B1; // SHIFT + B1: off
+        k = blank(), k.down = k.held = 1u << IN_B2; // B2 <Prev On>: off
         os_frame(&now, &k, &os);
         CHECK(!os.preview_on && !os.lp_kit && os.disk_page == 1 && !os.lp_pad[2].s);
         if (shot_dir) write_shot(shot_dir, "disk_preview_off");
@@ -10668,7 +10668,19 @@ static void test_disk(const char *shot_dir) {
         CHECK(os.disk_file == 1);
     }
     if (shot_dir) write_shot(shot_dir, "disk_browse");
-    tap(IN_B2); // <Rename>
+    {
+        int was = os.preview_on;
+        tap(IN_B2); // <Prev On>: not a rename
+        CHECK(os.preview_on == !was && !os.disk_renaming && os.disk_page == 1);
+        tap(IN_B2);
+        CHECK(os.preview_on == was);
+        struct input w = blank();
+        w.shift = 1, w.held = 1u << IN_SHIFT;
+        frame(&w);
+        if (shot_dir) write_shot(shot_dir, "disk_browse_shift");
+        w.held |= 1u << IN_B1, w.down = 1u << IN_B1; // SHIFT + B1 <Rename>
+        frame(&w);
+    }
     CHECK(os.disk_renaming);
     snprintf(os.disk_name, sizeof os.disk_name, "TAKE2");
     tap(IN_B3); // <OK>

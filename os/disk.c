@@ -2135,7 +2135,7 @@ static void import_frame(struct os *s, struct ui *u, const struct input *in) {
 
 // LOAD's second page: the folder's items, worked as Load Files is. The wheel moves the bar, pushing
 // it (or B3) opens a folder or loads the item, B1 goes up a folder (at the top: back to the settings),
-// B2 renames, SHIFT + B2 deletes (asked first).
+// B2 turns the preview on or off, as Sample Select's; SHIFT + B1 renames, SHIFT + B2 deletes (asked first).
 static void load_item(struct os *s); // the load, through its questions
 
 static void load_item(struct os *s) {
@@ -2178,19 +2178,19 @@ static void browse_frame(struct os *s, struct ui *u, const struct input *in) {
     if (s->disk_file != was) disk_keep_bar(s);
     int on_item = n && !s->disk_isdir[s->disk_file], on_folder = n && s->disk_isdir[s->disk_file];
     int on_xl = on_folder && s->disk_isdir[s->disk_file] == 1 && s->disk_ftype[s->disk_file] == DISK_XLPRJ; // a 2000XL project's folder
-    if (input_down(in, IN_B1) && in->shift) {                     // SHIFT + B1: preview on or off, as Sample Select's
-        s->preview_on = !s->preview_on;
+    if (input_down(in, IN_B1) && in->shift && on_item) {          // SHIFT + B1: <Rename>
+        if (all_files(s)) base_name(s, s->disk_file, s->disk_name, sizeof s->disk_name);
+        else snprintf(s->disk_name, sizeof s->disk_name, "%s", s->disk_files[s->disk_file]);
+        s->disk_renaming = 1, s->disk_cursor = DF_NAME, s->disk_pos = 0;
     } else if (input_down(in, IN_B1)) {                           // <Back>
         if (n && s->disk_isdir[0] == 2) open_folder(s, 0);
         else s->disk_page = 0;
     } else if (input_down(in, IN_B2) && in->shift && on_item) {   // SHIFT + B2: <Delete>, asked first
         s->disk_ask = 'D';
-    } else if (input_down(in, IN_B2) && on_xl) {                 // <Load Prj>: the whole 2000XL project
+    } else if (input_down(in, IN_B2) && on_xl && !in->shift) {  // <Load Prj>: the whole 2000XL project
         load_entry(s, DISK_XLPRJ);
-    } else if (input_down(in, IN_B2) && on_item) {               // <Rename>
-        if (all_files(s)) base_name(s, s->disk_file, s->disk_name, sizeof s->disk_name);
-        else snprintf(s->disk_name, sizeof s->disk_name, "%s", s->disk_files[s->disk_file]);
-        s->disk_renaming = 1, s->disk_cursor = DF_NAME, s->disk_pos = 0;
+    } else if (input_down(in, IN_B2)) {                          // <Prev On>: preview on or off, as Sample Select's
+        s->preview_on = !s->preview_on;
     } else if ((in->encoder_press || input_down(in, IN_B3)) && on_folder) {
         open_folder(s, s->disk_file);                             // <Open> (.. goes up)
     } else if ((in->encoder_press || input_down(in, IN_B3)) && on_item) {
@@ -2206,10 +2206,10 @@ static void browse_frame(struct os *s, struct ui *u, const struct input *in) {
     on_item = n && !s->disk_isdir[s->disk_file], on_folder = n && s->disk_isdir[s->disk_file];
     on_xl = on_folder && s->disk_isdir[s->disk_file] == 1 && s->disk_ftype[s->disk_file] == DISK_XLPRJ;
     int ft = n ? s->disk_ftype[s->disk_file] : -1;
-    int hold = in->shift && on_item; // the keys SHIFT gives: <Prev On> is as wide as three more letters
-    lcd_text(u, 0, KEY_ROW, in->shift ? (s->preview_on ? "<Prev On>" : "<PrevOff>") : "<Back>");
-    if (on_item) lcd_text(u, hold ? 10 : 8, KEY_ROW, in->shift ? "<Delete>" : "<Rename>");
+    int hold = in->shift && on_item; // the keys SHIFT gives, on a file
+    lcd_text(u, 0, KEY_ROW, hold ? "<Rename>" : "<Back>");
     if (on_xl && !in->shift) lcd_text(u, 7, KEY_ROW, "<Load Prj>");
+    else lcd_text(u, hold ? 10 : 8, KEY_ROW, hold ? "<Delete>" : s->preview_on ? "<Prev On>" : "<PrevOff>");
     if (on_folder) lcd_text(u, 20, KEY_ROW, "<Open>");
     else if (on_item) lcd_text(u, 20, KEY_ROW, "<Load>");
     char title[40]; // what the highlighted file loads as
