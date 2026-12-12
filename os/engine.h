@@ -119,6 +119,7 @@ struct keymap {
 };
 
 #define ENGINE_CLICK_PAD (-2) // the metronome's voices
+#define ENGINE_KIT_PAD (-100) // a kit heard from LOAD before it is loaded: its pad n is ENGINE_KIT_PAD - n
 
 struct event {
     int type, pad, vel;

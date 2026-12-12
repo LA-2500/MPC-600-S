@@ -18,8 +18,8 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.2A"
-#define OS_VERSION "LA Version " OS_NUMBER " (12/11/26)" // 26 columns: a four-digit year will not fit
+#define OS_NUMBER "2.2B"
+#define OS_VERSION "LA Version " OS_NUMBER " (12/12/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
 #define OS_POWER_FORCE_MS 15000 // if an orderly shutdown has not finished by then, cut the power
@@ -332,6 +332,19 @@ struct os {
     struct sample *preview;
     int preview_on;
     int64_t preview_at; // when to play the highlighted file, or 0
+    // LOAD's files, heard before they are loaded (preview_on is Sample Select's too): a sound, or a
+    // kit's first pad, and then the pads play the kit, each pad's sound read when it is first hit.
+    char lp_key[800];       // what is highlighted: its folder, type and name; "" not on the files
+    int64_t lp_at;          // when to play it, or 0
+    struct sample *lp_s;    // playing
+    int lp_off;             // preview was off, the last time looked
+    int lp_loaded;          // it has been loaded: the pads are the program's again
+    int lp_kit;             // the pads play the highlighted kit
+    struct {
+        int pad;            // the kit's pad here, or -1
+        struct sample *s;   // NULL: it has no sound there
+        struct pad_params p;
+    } lp_pad[16];
     void (*audio_poll)(void); // follows the headphone and line out jacks
     int64_t audio_poll_at;
     int (*power_pressed)(void); // NULL when no power key was found
@@ -669,6 +682,13 @@ void disk_open(struct os *s, int mode, int type);
 void usbmode_open(struct os *s, struct ui *u); // USB DATA MODE (usbmode.c)
 void usbmode_frame(struct ui *u, struct os *s, const struct input *in);
 void disk_frame(struct os *s, struct ui *u, const struct input *in);
+// The file highlighted in LOAD's list: its DISK_ type, or -1 (a folder, or not on the list). key: what
+// it is, to tell when it changes ("" not on the list). path, if given: where it is.
+int disk_highlighted(const struct os *s, char *key, size_t kn, char *path, size_t pn);
+struct snd_info;
+void disk_snd_to_pad(struct pad_params *p, const struct sample *x, const struct snd_info *in);
+void os_load_preview_done(struct os *s); // the highlighted file is being loaded: its preview ends
+void os_default_params(struct pad_params *p, int32_t frames); // a newly loaded sound's
 int disk_naming(const struct os *s); // the Save/Load name field is being set
 // ERASE while naming: the letter at the cursor (past the name's end, the one before it); all, the whole name.
 void os_name_erase(char *name, int *pos, int all);
@@ -692,6 +712,9 @@ int disk_find_sound(const char *dir, const char *name, char *out, size_t n); // 
 // s->mpc_missing: the layers whose WAVs were not found.
 enum { XPM_LOUDEST = 0, XPM_MIX = 9 };
 int disk_xpm_program_load(struct os *s, int program, const char *path, int which, int *layers, int *mixed);
+// One pad of it, to hear before loading: its sound (the caller's) and settings. pad -1: the first that
+// has one. Returns the pad; -1 not an XPM, -2 not a drum program, -3 no sound there.
+int disk_xpm_pad_load(const char *path, int pad, int which, struct sample **out, struct pad_params *p);
 // `program` as one, into folder `dir` (made if not there): NAME.xpm and a 24-bit WAV for each sound.
 // 0, or -1; *sounds: the WAVs written.
 int disk_xpm_program_save(struct os *s, int program, const char *dir, const char *name, int *sounds);

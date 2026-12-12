@@ -1,4 +1,5 @@
 #include "os.h"
+#include "snd.h"
 #include "midi_out.h"
 #include "wav.h"
 #include "lcd.h"
@@ -119,7 +120,7 @@ static void compute_peaks(struct os_pad *pad) {
     }
 }
 
-static void default_params(struct pad_params *p, int32_t frames) {
+void os_default_params(struct pad_params *p, int32_t frames) {
     memset(p, 0, sizeof *p);
     p->end = frames;
     p->loop_lock = 1;
@@ -397,7 +398,7 @@ void os_pad_load(struct os *s, int slot, struct sample *n, const char *name) {
     struct os_pad *pad = &s->pads[slot];
     if (pad->s != n) trim_remember(s, slot);
     replace_sample(s, pad, n);
-    default_params(&pad->p, n->frames);
+    os_default_params(&pad->p, n->frames);
     const char *was = trim_recall(s, slot); // this sound on this pad before: its chop back
     s600_defaults(&pad->sp);
     os_pad_push(s, slot);
@@ -411,6 +412,7 @@ void os_init(struct os *s, struct engine *e) {
     s->pads = s->programs[0].pads;
     s->screen = OS_TITLE;
     s->preview_on = 1;
+    for (int i = 0; i < 16; i++) s->lp_pad[i].pad = -1;
     atomic_init(&s->main_gain, 0.0f); // silent until the panel says where the knob is (MAIN_GUESS_MS)
     for (int i = 0; i < 3; i++) s->knob_last[i] = -1;
     for (int i = 0; i < 16; i++) s->sounding[i] = s->rec_note[i] = s->live_midi[i] = -1;
@@ -1304,6 +1306,7 @@ static void midi_in(struct os *s, struct ui *u, const unsigned char *m, int from
 }
 
 static void pad_up(struct os *s, int i) {
+    if (s->lp_kit && s->lp_pad[i].pad >= 0) engine_note_off(s->engine, ENGINE_KIT_PAD - s->lp_pad[i].pad);
     if (s->sounding[i] >= 0 || s->rec_note[i] >= 0) { // the sustain pedal may hold them back
         release_note(s, s->sounding[i], s->sounding_key[i], s->rec_note[i], s->rec_tune[i]);
         s->sounding[i] = s->rec_note[i] = -1;
@@ -1329,9 +1332,14 @@ static void pad_up(struct os *s, int i) {
 // A pad plays its sample, or with a MIDI track active sends its note out (except on the
 // Sample screen, where it plays the sample so you can hear what you edit). On every screen
 // it records into the active track while the sequencer records.
+static void load_preview_pad(struct os *s, int i, int vel);
 static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) {
     if (in->shift) {
         shift_pad(s, u, i);
+        return;
+    }
+    if (s->lp_kit) { // LOAD's list, on a kit: the pads play it, not yet loaded (nothing picked or recorded)
+        load_preview_pad(s, i, s->full_level ? 127 : in->pad_hit[i]);
         return;
     }
     if (s->screen == OS_MUTE) { // the Track Mute page: a pad mutes, solos or queues; it does not play
@@ -2630,7 +2638,7 @@ static void preview_start(struct os *s) {
     struct sample *n = wav_load_start(path, PREVIEW_MAX_BYTES);
     if (!n) return;
     struct pad_params p;
-    default_params(&p, n->frames);
+    os_default_params(&p, n->frames);
     s->preview = n;
     engine_note_on(s->engine, PREVIEW_PAD, 127, n, &p);
 }
@@ -2669,6 +2677,87 @@ static void handle_browser(struct os *s, struct ui *u, const struct input *in) {
         }
     }
     browser_draw(u, s, in->shift);
+}
+
+// ---- LOAD's files, heard before they are loaded ----
+
+static void load_preview_stop(struct os *s) { // its sounds let go of; the pads the program's again
+    engine_retire(s->engine, s->lp_s);
+    s->lp_s = 0, s->lp_at = 0, s->lp_kit = 0;
+    for (int i = 0; i < 16; i++) {
+        engine_retire(s->engine, s->lp_pad[i].s);
+        s->lp_pad[i].s = 0, s->lp_pad[i].pad = -1;
+    }
+}
+
+void os_load_preview_done(struct os *s) {
+    load_preview_stop(s);
+    s->lp_loaded = 1;
+}
+
+static void load_preview_pad(struct os *s, int i, int vel) { // a pad hit, the kit highlighted
+    int pad = s->bank * 16 + i;
+    if (s->lp_pad[i].pad != pad) { // not read yet (or another bank's is here)
+        char key[sizeof s->lp_key], path[700];
+        engine_retire(s->engine, s->lp_pad[i].s);
+        s->lp_pad[i].s = 0, s->lp_pad[i].pad = pad;
+        if (disk_highlighted(s, key, sizeof key, path, sizeof path) == DISK_XPM)
+            disk_xpm_pad_load(path, pad, s->disk_xpm_layers, &s->lp_pad[i].s, &s->lp_pad[i].p);
+    }
+    if (!s->lp_pad[i].s) return;
+    engine_retire(s->engine, s->lp_s); // the first pad's, if it is still sounding
+    s->lp_s = 0;
+    engine_note_on(s->engine, ENGINE_KIT_PAD - pad, vel, s->lp_pad[i].s, &s->lp_pad[i].p);
+}
+
+static void load_preview_start(struct os *s, struct ui *u) {
+    char key[sizeof s->lp_key], path[700];
+    int t = disk_highlighted(s, key, sizeof key, path, sizeof path);
+    struct sample *n = 0;
+    struct pad_params p;
+    if (t == DISK_SAMPLE || t == DISK_WAVE) {
+        if ((n = wav_load_start(path, PREVIEW_MAX_BYTES))) os_default_params(&p, n->frames);
+    } else if (t == DISK_SND) {
+        struct snd_info in;
+        if ((n = snd_load(path, &in))) os_default_params(&p, n->frames), disk_snd_to_pad(&p, n, &in);
+    } else if (t == DISK_XPM) {
+        s->lp_kit = disk_xpm_pad_load(path, -1, s->disk_xpm_layers, &n, &p) >= 0;
+        ui_wake(u, 1); // the title says so
+    }
+    if (!n) return;
+    p.loop_on = p.gate = 0; // once through: nothing holds it or lets it go
+    s->lp_s = n;
+    engine_note_on(s->engine, PREVIEW_PAD, 127, n, &p);
+}
+
+// Every frame, after the page: the highlighted file plays once the bar has rested on it. A question
+// about it (into which program?) leaves the preview as it is; loading it, or leaving the list, ends it.
+static void load_preview(struct os *s, struct ui *u) {
+    char key[sizeof s->lp_key];
+    int t = disk_highlighted(s, key, sizeof key, 0, 0);
+    if (strcmp(key, s->lp_key) != 0) { // another file, or off the list
+        load_preview_stop(s);
+        snprintf(s->lp_key, sizeof s->lp_key, "%s", key);
+        s->lp_loaded = 0;
+        if (s->preview_on && t >= 0) s->lp_at = now_ms(u) + PREVIEW_DELAY_MS;
+    }
+    if (!key[0]) return;
+    if (!s->preview_on) {
+        if (s->lp_kit || s->lp_s || s->lp_at) ui_wake(u, 1); // the title again
+        load_preview_stop(s);
+        s->lp_off = 1;
+    } else if (s->lp_off) { // turned on again: what is highlighted plays
+        s->lp_off = 0;
+        if (t >= 0 && !s->lp_loaded) s->lp_at = now_ms(u) + PREVIEW_DELAY_MS;
+    }
+    if (!s->lp_at || s->disk_ask || s->disk_renaming || s->disk_pending) return;
+    int64_t wait = s->lp_at - now_ms(u);
+    if (wait > 0) {
+        ui_wake(u, (int)wait);
+        return;
+    }
+    s->lp_at = 0;
+    load_preview_start(s, u);
 }
 
 static void draw_toast(struct ui *u, struct os *s) {
@@ -3427,6 +3516,7 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
         draw_project(u, s, in);
         break;
     }
+    load_preview(s, u);
     // A tap of ERASE, stopped, opens the Erase screen (unless the Sample screen asked about
     // recorded changes instead). Held with pads while playing, it erases as it plays.
     int stopped = s->seq.mode == SEQ_STOPPED;

@@ -326,8 +326,9 @@ static struct voice *start_voice(struct engine *e, const struct event *ev, int o
         if (v->stage == V_FREE) continue;
         if (p->mono && v->pad == ev->pad) elog(e, ELOG_MONO_CUT, v->pad, v->key, i, v->stage), start_fade(v);
         // Mute groups work within one program, so two tracks' kits do not cut each other.
-        if (p->mute_group > 0 && v->pad != ev->pad && v->p.mute_group == p->mute_group && v->pad >= 0 && ev->pad >= 0 &&
-            v->pad / ENGINE_PROGRAM_PADS == ev->pad / ENGINE_PROGRAM_PADS)
+        if (p->mute_group > 0 && v->pad != ev->pad && v->p.mute_group == p->mute_group &&
+            ((v->pad >= 0 && ev->pad >= 0 && v->pad / ENGINE_PROGRAM_PADS == ev->pad / ENGINE_PROGRAM_PADS) ||
+             (v->pad <= ENGINE_KIT_PAD && ev->pad <= ENGINE_KIT_PAD)))
             start_fade(v);
     }
     struct voice *v = 0;

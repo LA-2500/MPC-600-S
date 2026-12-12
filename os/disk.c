@@ -217,7 +217,7 @@ static void clean_path(const char *in, char *b, size_t n) {
 }
 
 // An Akai .SND's trim, loop and tune on a pad (its level stays the pad's own).
-static void snd_to_pad(struct pad_params *p, const struct sample *x, const struct snd_info *in) {
+void disk_snd_to_pad(struct pad_params *p, const struct sample *x, const struct snd_info *in) {
     p->start = in->start, p->end = in->end > p->start ? in->end : x->frames;
     p->loop = in->loop_len > 0 ? p->end - in->loop_len : p->start;
     p->loop_on = in->loop_on;
@@ -1803,6 +1803,7 @@ static void perform(struct os *s, struct ui *u, int action) {
         snprintf(msg, sizeof msg, rc == 0 ? "Saved: %.16s" : "Could not save %.10s", t == DISK_AUTOLOAD ? "AUTOLOAD" : name);
         if (rc == 0 && t != DISK_AUTOLOAD) snprintf(s->disk_last_saved[t], sizeof s->disk_last_saved[0], "%s", name);
     } else if (action == 'L') { // load
+        os_load_preview_done(s);
         const char *file = s->disk_files[s->disk_file]; // named in full, as the folder holds it
         char base[64], here[700];
         type_dir(s, t, here, sizeof here);
@@ -1836,7 +1837,7 @@ static void perform(struct os *s, struct ui *u, int action) {
             if (x) {
                 os_undo_save(s, "Load Sample");
                 os_pad_assign(s, s->selected, x, in.name[0] ? in.name : base);
-                snd_to_pad(&s->pads[s->selected].p, x, &in);
+                disk_snd_to_pad(&s->pads[s->selected].p, x, &in);
                 os_pad_push(s, s->selected);
                 rc = 0;
             }
@@ -2154,6 +2155,22 @@ static void load_entry(struct os *s, int type) {
     load_item(s);
 }
 
+int disk_highlighted(const struct os *s, char *key, size_t kn, char *path, size_t pn) {
+    key[0] = 0;
+    if (path) path[0] = 0;
+    if (s->screen != OS_DISK || !s->data_dir || s->disk_mode != DISK_LOAD || s->disk_page != 1) return -1;
+    char dir[700] = "";
+    type_dir(s, s->disk_type, dir, sizeof dir);
+    int n = s->disk_nfiles, at = s->disk_file, t = n && !s->disk_isdir[at] ? s->disk_ftype[at] : -1;
+    const char *name = n ? s->disk_files[at] : "";
+    snprintf(key, kn, "%.600s/%d/%s", dir, t, name);
+    if (path && t >= 0) {
+        if (all_files(s)) snprintf(path, pn, "%.600s/%s", dir, name);
+        else item_path(s, t, name, path, pn);
+    }
+    return t;
+}
+
 static void browse_frame(struct os *s, struct ui *u, const struct input *in) {
     int n = s->disk_nfiles;
     int was = s->disk_file;
@@ -2161,7 +2178,9 @@ static void browse_frame(struct os *s, struct ui *u, const struct input *in) {
     if (s->disk_file != was) disk_keep_bar(s);
     int on_item = n && !s->disk_isdir[s->disk_file], on_folder = n && s->disk_isdir[s->disk_file];
     int on_xl = on_folder && s->disk_isdir[s->disk_file] == 1 && s->disk_ftype[s->disk_file] == DISK_XLPRJ; // a 2000XL project's folder
-    if (input_down(in, IN_B1) && !in->shift) {                    // <Back>
+    if (input_down(in, IN_B1) && in->shift) {                     // SHIFT + B1: preview on or off, as Sample Select's
+        s->preview_on = !s->preview_on;
+    } else if (input_down(in, IN_B1)) {                           // <Back>
         if (n && s->disk_isdir[0] == 2) open_folder(s, 0);
         else s->disk_page = 0;
     } else if (input_down(in, IN_B2) && in->shift && on_item) {   // SHIFT + B2: <Delete>, asked first
@@ -2187,14 +2206,16 @@ static void browse_frame(struct os *s, struct ui *u, const struct input *in) {
     on_item = n && !s->disk_isdir[s->disk_file], on_folder = n && s->disk_isdir[s->disk_file];
     on_xl = on_folder && s->disk_isdir[s->disk_file] == 1 && s->disk_ftype[s->disk_file] == DISK_XLPRJ;
     int ft = n ? s->disk_ftype[s->disk_file] : -1;
-    lcd_text(u, 0, KEY_ROW, "<Back>");
-    if (on_item) lcd_text(u, 8, KEY_ROW, in->shift ? "<Delete>" : "<Rename>");
-    if (on_xl) lcd_text(u, 7, KEY_ROW, "<Load Prj>");
+    int hold = in->shift && on_item; // the keys SHIFT gives: <Prev On> is as wide as three more letters
+    lcd_text(u, 0, KEY_ROW, in->shift ? (s->preview_on ? "<Prev On>" : "<PrevOff>") : "<Back>");
+    if (on_item) lcd_text(u, hold ? 10 : 8, KEY_ROW, in->shift ? "<Delete>" : "<Rename>");
+    if (on_xl && !in->shift) lcd_text(u, 7, KEY_ROW, "<Load Prj>");
     if (on_folder) lcd_text(u, 20, KEY_ROW, "<Open>");
     else if (on_item) lcd_text(u, 20, KEY_ROW, "<Load>");
     char title[40]; // what the highlighted file loads as
     if (on_item && ft < 0) snprintf(title, sizeof title, "Load: unknown type");
     else if (on_item && is_sound(ft)) snprintf(title, sizeof title, "Load %s > %c%02d", ft == DISK_WAVE ? "S600 OSC" : TYPES[ft], 'A' + s->selected / 16, s->selected % 16 + 1);
+    else if (on_item && s->lp_kit) snprintf(title, sizeof title, "Load XPM: pads play it");
     else if (on_item || on_xl) snprintf(title, sizeof title, "Load %s", TYPES[ft]);
     else snprintf(title, sizeof title, "Load");
     lcd_rule(u, TITLE_ROW, s->disk_pending ? "Working..." : title);

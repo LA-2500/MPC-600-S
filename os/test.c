@@ -7440,7 +7440,7 @@ static void wav_add_chunk(const char *path, const char *id, const void *body, ui
 // A modern MPC's drum program (.xpm): pad for pad, the loudest layer each; a chain WAV's slice
 // (from its slic chunk, else its atem JSON) cut out as a sound of its own, or the whole sample
 // trimmed when the slice is most of it; level, pan and tuning of the pad and layer together.
-static void test_xpm(void) {
+static void test_xpm(const char *shot_dir) {
     seq_fresh();
     char dir[] = "/tmp/claude-mpc-xpm-XXXXXX";
     CHECK(mkdtemp(dir) != 0);
@@ -7536,6 +7536,91 @@ static void test_xpm(void) {
         const struct os_pad *l = &os.programs[4].pads[0];
         CHECK(l->s && fabsf(l->s->data[0] - 0.999f) < 1e-5f && l->p.volume == 71); // 2.0 brought to 0.999: 50 * sqrt(2.002)
         snprintf(p, sizeof p, "%s/My Kit.xpm", dir);
+    }
+    { // LOAD's list: a file plays before it is loaded; on a kit the pads play it
+        snprintf(p, sizeof p, "%s/card", dir);
+        mkdir(p, 0755);
+        char data[700];
+        snprintf(data, sizeof data, "%s/MPC600S", p);
+        mkdir(data, 0755);
+        const char *was = os.data_dir;
+        os.data_dir = data;
+        snprintf(os.disk_load_at, sizeof os.disk_load_at, "%s", dir);
+        snprintf(p, sizeof p, "%s/My Kit.xpm", dir);
+        // One pad at a time, the same as the program loaded.
+        struct sample *one = 0;
+        struct pad_params op;
+        CHECK(disk_xpm_pad_load(p, -1, XPM_LOUDEST, &one, &op) == 0 && one && one->frames == 250 && op.volume == 50 && op.fine == -70);
+        sample_free(one);
+        CHECK(disk_xpm_pad_load(p, 2, XPM_LOUDEST, &one, &op) == 2 && one->frames == 1000 && op.start == 10 && op.end == 301 && op.gate);
+        sample_free(one);
+        CHECK(disk_xpm_pad_load(p, 6, XPM_MIX, &one, &op) == 6 && one->channels == 2 && one->frames == 500 && op.volume == 100);
+        sample_free(one);
+        CHECK(disk_xpm_pad_load(p, 1, XPM_LOUDEST, &one, &op) == -3 && !one);  // no sound on it
+        CHECK(disk_xpm_pad_load(p, 4, XPM_LOUDEST, &one, &op) == -3 && !one);  // its WAV is not there
+        snprintf(p, sizeof p, "%s/Snare.wav", dir);
+        CHECK(disk_xpm_pad_load(p, -1, XPM_LOUDEST, &one, &op) == -1 && !one); // not an XPM
+
+        engine_kill_all(os.engine);
+        render(64);
+        os.disk_typed = 0, os.preview_on = 1, os.disk_clear = 0, os.disk_xpm_layers = XPM_LOUDEST, os.bank = 0, os.selected = 9;
+        disk_open(&os, DISK_LOAD, DISK_PROJECT);
+        os.disk_page = 1, os.disk_file = file_at("Snare.wav");
+        CHECK(os.disk_file > 0);
+        struct ui now = {.px = px, .now_ms = 50000, .track_led = -1};
+        struct input k = blank();
+        os_frame(&now, &k, &os);
+        CHECK(os.lp_at == 50180 && !os.lp_s); // not before the bar has rested
+        now.now_ms = 50200, k = blank(), os_frame(&now, &k, &os);
+        render(1);
+        CHECK(os.lp_s && os.lp_s->frames == 1000 && !os.lp_kit && voices() == 1);
+        os.disk_file = file_at("My Kit.xpm"); // the kit: the last sound stops, its first pad plays
+        now.now_ms = 50300, k = blank(), os_frame(&now, &k, &os);
+        CHECK(!os.lp_s && os.lp_at == 50480);
+        now.now_ms = 50500, k = blank(), os_frame(&now, &k, &os);
+        render(1);
+        CHECK(os.lp_s && os.lp_s->frames == 250 && os.lp_kit && voices() == 1);
+        k = blank(), now.now_ms = 50510, os_frame(&now, &k, &os);
+        if (shot_dir) write_shot(shot_dir, "disk_preview");
+        int notes = os.seq.sequence[os.seq.current].track[0].count;
+        k = blank(), k.pad_hit[2] = 90, k.pad_down[2] = 1; // pad 3, held while pressed
+        os_frame(&now, &k, &os);
+        render(1);
+        CHECK(os.lp_pad[2].pad == 2 && os.lp_pad[2].s && voices() >= 1 && voice_of(os.lp_pad[2].s) && !os.lp_s);
+        CHECK(os.selected == 9 && os.seq.sequence[os.seq.current].track[0].count == notes && !os.programs[0].pads[2].s == !os.pads[2].s);
+        int held = voice_of(os.lp_pad[2].s)->stage;
+        k = blank(), k.pad_release[2] = 1, os_frame(&now, &k, &os); // let go: its release
+        render(1);
+        CHECK(!voice_of(os.lp_pad[2].s) || voice_of(os.lp_pad[2].s)->stage != held);
+        render(1024);
+        k = blank(), k.pad_hit[1] = 90, os_frame(&now, &k, &os); // an empty pad: nothing
+        render(64);
+        CHECK(os.lp_pad[1].pad == 1 && !os.lp_pad[1].s && voices() == 0);
+        k = blank(), k.shift = 1, k.held = 1u << IN_SHIFT | 1u << IN_B1, k.down = 1u << IN_B1; // SHIFT + B1: off
+        os_frame(&now, &k, &os);
+        CHECK(!os.preview_on && !os.lp_kit && os.disk_page == 1 && !os.lp_pad[2].s);
+        if (shot_dir) write_shot(shot_dir, "disk_preview_off");
+        os_frame(&now, &k, &os); // and on: it plays again
+        CHECK(os.preview_on && os.lp_at);
+        now.now_ms += 200, k = blank(), os_frame(&now, &k, &os);
+        CHECK(os.lp_kit);
+        k = blank(), k.down = k.held = 1u << IN_B3, os_frame(&now, &k, &os); // <Load>: into which program?
+        CHECK(os.disk_ask == 'P' && os.lp_kit);
+        os.disk_which = 5;
+        os_frame(&now, &k, &os); // <Yes>
+        k = blank(), os_frame(&now, &k, &os), os_frame(&now, &k, &os);
+        CHECK(os.programs[5].pads[2].s && !os.lp_kit && !os.lp_s && !os.lp_at && os.lp_loaded); // the pads: the program's
+        now.now_ms += 1000, k = blank(), os_frame(&now, &k, &os);
+        CHECK(!os.lp_kit && !os.lp_s && os.disk_page == 1); // loaded: not played over again
+        os.disk_file = file_at("Snare.wav");
+        os_frame(&now, &k, &os);
+        CHECK(os.lp_at);
+        os.screen = OS_MAIN, os_frame(&now, &k, &os); // left: nothing waits
+        CHECK(!os.lp_at && !os.lp_key[0]);
+        os.data_dir = was;
+        render(64);
+        os_set_program(&os, 0);
+        os.seq.sequence[os.seq.current].track[os.seq.track].kit = 0;
     }
     // Saved as an XPM and loaded back: the same pads. Two pads playing one sound: one WAV.
     os_set_program(&os, 3);
@@ -11920,7 +12005,7 @@ int main(int argc, char **argv) {
     test_knob_modes();
     test_tc_knobs();
     test_seq_files(argc > 1 ? argv[1] : 0);
-    test_xpm();
+    test_xpm(argc > 1 ? argv[1] : 0);
     test_shift_erase_copy(argc > 1 ? argv[1] : 0);
     test_arpeggiator(argc > 1 ? argv[1] : 0);
     test_s600_lpf();
