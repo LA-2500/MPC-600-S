@@ -1,6 +1,7 @@
 // Host tests for the engine, the WAV reader, and the Sample screen.
 // Pass a directory to also write a screenshot of the Sample screen there.
 #include "engine.h"
+#include "alsa_out.h"
 #include "onset.h"
 #include "os.h"
 #include "lcd.h"
@@ -11780,7 +11781,24 @@ static void test_wheel_turn(void) {
     os.wheel_fields = 0;
 }
 
+static void test_usb_playback_needed(void) {
+    // Capture alone must keep playback running even with USB Audio Out OFF.
+    CHECK(alsa_out_usb_playback_needed(0, 1, 0, 0));
+    CHECK(alsa_out_usb_playback_needed(1, 0, 0, 0));
+    CHECK(alsa_out_usb_playback_needed(1, 1, 0, 0));
+    CHECK(!alsa_out_usb_playback_needed(0, 0, 0, 0));
+    // USB data mode and individual outs must retain exclusive access.
+    for (int mix = 0; mix <= 1; mix++) {
+        for (int capture = 0; capture <= 1; capture++) {
+            CHECK(!alsa_out_usb_playback_needed(mix, capture, 1, 0));
+            CHECK(!alsa_out_usb_playback_needed(mix, capture, 0, 1));
+            CHECK(!alsa_out_usb_playback_needed(mix, capture, 1, 1));
+        }
+    }
+}
+
 int main(int argc, char **argv) {
+    test_usb_playback_needed();
     if (getenv("MPC_TEST_LAYOUT")) forced_layout = atoi(getenv("MPC_TEST_LAYOUT"));
     if (getenv("DEMO_PROJECT")) return demo_project(getenv("DEMO_PROJECT")) != 0 || failures != 0;
     if (getenv("DEMO_PIANO")) return demo_piano(getenv("DEMO_PIANO")) != 0 || failures != 0;
