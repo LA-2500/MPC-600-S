@@ -225,8 +225,9 @@ static const struct {
      "Then assign them to a new program or to empty banks; the zones play to their ends "
      "(Note Off).\f"
      "Before <Do It>, the pads play the zones: pad 1 the first, on through the banks.\n"
-     "B2 <Edit> opens Edit Zones: Zone picks a zone (or press its pad), Start moves it, a "
-     "millisecond a click, SHIFT+wheel 10. B2 <Insert> splits the zone in two, B1 <Delete> "
+     "B2 <Edit> opens Edit Zones: Zone picks a zone (or press its pad); K1 its Start, K2 its "
+     "End (the next zone's start). The wheel moves them a millisecond a click, SHIFT+wheel 10. "
+     "B2 <Insert> splits the zone in two, B1 <Delete> "
      "takes its start out, B3 <Done> goes back to assign."},
     {OS_MULTI, 0, "MULTI: Keygroup",
      "An S600 MULTI program is a multisample instrument: one pad, the Instrument, plays samples "

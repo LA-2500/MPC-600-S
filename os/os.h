@@ -392,6 +392,8 @@ struct os {
     int32_t zone_start[ZONES_MAX];          // where each zone starts; each ends where the next starts
     int zone_count, zone_cur, cursor_zones, zone_return;
     long long zone_clock0;                  // the engine clock when the sound started playing through
+    int32_t zone_end_last;                  // where the last zone ends (K2 on Edit Zones), or 0: the sound's end
+    int zone_knob_zone;                     // Edit Zones: the zone K1 and K2 last caught on
     int zone_aud;                           // the zone a pad is playing on the prompt or Edit Zones, or -1
     int zone_dest, zone_mgrp;               // the assign prompt: 0 a new program, else 1 + an empty bank; mute group
     struct snapshot *undo[OS_UNDO_STEPS], *redo[OS_UNDO_STEPS]; // oldest first

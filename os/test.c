@@ -5450,13 +5450,45 @@ static void test_zones(const char *shot_dir) {
     CHECK(os.zone_start[2] > mid);
     frame(&idle);
     if (shot_dir) write_shot(shot_dir, "zones_edit");
+    // K1 the selected zone's start, K2 its end (the next one's start), each across its room,
+    // taking over once it reaches where the point is.
+    int32_t lo = os.zone_start[1] + 1, hi = 40000 - 1; // zone 3: from zone 2's start to the sound's end
+    int at = (int)((int64_t)(os.zone_start[2] - lo) * 127 / (hi - lo));
+    os.knob_last[0] = at - 1;
+    in = blank();
+    in.knob_moved[0] = 1, in.knob[0] = at + 1;
+    frame(&in);
+    in.knob[0] = 127 - 1; // near the top of its room
+    frame(&in);
+    CHECK(os.zone_start[2] > mid && os.zone_start[2] < 40000 && os.cursor_zones == 1);
+    os.zone_cur = 1; // zone 2: K2 moves its end, zone 3's start, back down
+    int32_t s3 = os.zone_start[2];
+    lo = os.zone_start[1] + 1, hi = 40000 - 1; // up to zone 3's end
+    at = (int)((int64_t)(s3 - lo) * 127 / (hi - lo));
+    os.knob_last[1] = at + 1;
+    in = blank();
+    in.knob_moved[1] = 1, in.knob[1] = at - 1;
+    frame(&in);
+    in.knob[1] = 20;
+    frame(&in);
+    CHECK(os.zone_start[2] < s3 && os.zone_start[2] > os.zone_start[1] && os.cursor_zones == 2);
+    os.zone_cur = 2; // the last zone: K2 sets where it ends, short of the sound's end
+    os.knob_last[1] = 126;
+    in = blank();
+    in.knob_moved[1] = 1, in.knob[1] = 127;
+    frame(&in);
+    in.knob[1] = 100;
+    frame(&in);
+    CHECK(os.zone_end_last > os.zone_start[2] && os.zone_end_last < 40000);
+    int32_t tail = os.zone_end_last;
     tap(IN_B1);
-    CHECK(os.zone_count == 2 && os.zone_start[1] == second && os.zone_cur == 1);
+    CHECK(os.zone_count == 2 && os.zone_start[1] == second && os.zone_cur == 1 && os.zone_end_last == tail);
     tap(IN_B3); // <Done>
     CHECK(os.zone_phase == ZP_ASSIGN);
     tap(IN_B3); // a new program
     CHECK(os.program == 1 && os.seq.sequence[0].track[0].kit == 1 && os.pads[0].s && os.pads[1].s && !os.pads[2].s);
     CHECK(os.pads[1].p.start > 19500 && os.pads[0].p.end == os.pads[1].p.start && os.pads[1].p.gate == 0);
+    CHECK(os.pads[1].p.end == tail); // the last zone ends where K2 put it
     os.screen = OS_MAIN;
 }
 

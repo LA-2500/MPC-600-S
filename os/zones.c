@@ -22,7 +22,7 @@
 #define SNAP_MS 80          // a hit snaps to a transient this close
 #define MIN_ZONE_MS 20      // zones closer than this are one
 
-enum { Z_MODE, Z_SENS, Z_REGIONS, Z_ZONE, Z_START, Z_DEST, Z_MGRP };
+enum { Z_MODE, Z_SENS, Z_REGIONS, Z_ZONE, Z_START, Z_DEST, Z_MGRP, Z_END };
 
 void zones_defaults(struct os *s) {
     s->zone_mode = ZONE_PAD;
@@ -35,8 +35,17 @@ static const struct sample *sound(const struct os *s) {
     return s->pads[s->selected].s;
 }
 
+// Where zone i ends: where the next starts; the last at its End (K2), else the sound's end.
+static int32_t zone_end(const struct os *s, int i) {
+    const struct sample *sm = sound(s);
+    if (i + 1 < s->zone_count) return s->zone_start[i + 1];
+    int32_t frames = sm ? (int32_t)sm->frames : 0;
+    return s->zone_end_last > s->zone_start[i] && s->zone_end_last < frames ? s->zone_end_last : frames;
+}
+
 static void even_regions(struct os *s) {
     const struct sample *sm = sound(s);
+    s->zone_end_last = 0;
     s->zone_count = s->zone_regions;
     for (int i = 0; i < s->zone_count; i++) s->zone_start[i] = sm ? (int32_t)((int64_t)i * sm->frames / s->zone_count) : 0;
     if (s->zone_cur >= s->zone_count) s->zone_cur = 0;
@@ -45,6 +54,7 @@ static void even_regions(struct os *s) {
 // TRANSIENT: a zone at every hit the break detector finds.
 static void transient_zones(struct os *s) {
     const struct sample *sm = sound(s);
+    s->zone_end_last = 0;
     s->zone_count = sm ? onset_detect_transient(sm, s->zone_start, 0, ZONES_MAX, s->zone_sens > 0 ? s->zone_sens : 1) : 0;
     if (s->zone_cur >= s->zone_count) s->zone_cur = 0;
 }
@@ -80,6 +90,7 @@ static int fields(const struct os *s, int *out) {
     if (s->zone_phase == ZP_EDIT) {
         out[n++] = Z_ZONE;
         out[n++] = Z_START;
+        out[n++] = Z_END;
         return n;
     }
     out[n++] = Z_MODE;
@@ -123,6 +134,50 @@ static void start_assign(struct os *s) {
     engine_note_off(s->engine, ZONE_PAD_VOICE);
 }
 
+// Edit Zones: the selected zone's start, kept between the zone before's start and its own end.
+static void set_start(struct os *s, int64_t v) {
+    int c = s->zone_cur;
+    int32_t lo = c ? s->zone_start[c - 1] + 1 : 0, hi = zone_end(s, c) - 1;
+    if (hi < lo) return;
+    s->zone_start[c] = (int32_t)(v < lo ? lo : v > hi ? hi : v);
+}
+
+// Edit Zones: the selected zone's end: the next zone's start, or the last zone's End.
+static void set_end(struct os *s, int64_t v) {
+    const struct sample *sm = sound(s);
+    int c = s->zone_cur;
+    if (!sm) return;
+    int32_t lo = s->zone_start[c] + 1, hi = c + 1 < s->zone_count ? zone_end(s, c + 1) - 1 : (int32_t)sm->frames;
+    if (hi < lo) return;
+    int32_t e = (int32_t)(v < lo ? lo : v > hi ? hi : v);
+    if (c + 1 < s->zone_count) s->zone_start[c + 1] = e;
+    else s->zone_end_last = e >= (int32_t)sm->frames ? 0 : e;
+}
+
+// Edit Zones' K1 (Start) and K2 (End): each turns across the room the point has (from the zone
+// before's start to its own end, and so on), taking over once it reaches where the point is.
+static void edit_knobs(struct os *s, const struct input *in) {
+    const struct sample *sm = sound(s);
+    if (!sm || s->zone_count < 1) return;
+    if (s->zone_knob_zone != s->zone_cur) s->knob_caught[0] = s->knob_caught[1] = 0, s->zone_knob_zone = s->zone_cur;
+    for (int k = 0; k < 2; k++) {
+        if (!in->knob_moved[k]) continue;
+        int c = s->zone_cur, last = s->knob_last[k], now = in->knob[k];
+        s->knob_last[k] = now;
+        int32_t lo, hi, v;
+        if (k == 0) lo = c ? s->zone_start[c - 1] + 1 : 0, hi = zone_end(s, c) - 1, v = s->zone_start[c];
+        else lo = s->zone_start[c] + 1, hi = c + 1 < s->zone_count ? zone_end(s, c + 1) - 1 : (int32_t)sm->frames, v = zone_end(s, c);
+        if (hi <= lo) continue;
+        int at = (int)((int64_t)(v - lo) * 127 / (hi - lo));
+        int pos = os_knob_take(s, &s->knob_caught[k], last, now, at);
+        if (pos < 0) continue;
+        int64_t to = lo + (int64_t)(hi - lo) * pos / 127;
+        if (k == 0) set_start(s, to);
+        else set_end(s, to);
+        s->cursor_zones = k == 0 ? 1 : 2; // the cursor on what moved
+    }
+}
+
 static void change(struct os *s, int f, int d) {
     const struct sample *sm = sound(s);
     switch (f) {
@@ -153,6 +208,12 @@ static void change(struct os *s, int f, int d) {
         int32_t lo = s->zone_cur ? s->zone_start[s->zone_cur - 1] + 1 : 0;
         int32_t hi = s->zone_cur + 1 < s->zone_count ? s->zone_start[s->zone_cur + 1] - 1 : sm->frames - 1;
         s->zone_start[s->zone_cur] = v < lo ? lo : v > hi ? hi : v;
+        break;
+    }
+    case Z_END: { // Edit Zones: the next zone's start, or the last zone's End; a ms a click
+        if (!sm) break;
+        int step = sm->rate / 1000 < 1 ? 1 : sm->rate / 1000;
+        set_end(s, zone_end(s, s->zone_cur) + d * step);
         break;
     }
     case Z_DEST: { // a new program, or one of the banks with nothing on it
@@ -205,7 +266,7 @@ static void assign(struct os *s, struct ui *u) {
         os_pad_load_over(s, slot, sm, name);
         struct pad_params *p = &s->pads[slot].p;
         p->start = s->zone_start[i];
-        p->end = i + 1 < s->zone_count ? s->zone_start[i + 1] : sm->frames;
+        p->end = zone_end(s, i);
         p->loop = p->start;
         p->gate = 0; // Note On off: a zone plays through, however short the hit
         p->mute_group = s->zone_mgrp;
@@ -237,7 +298,7 @@ static void zone_audition(struct os *s, int i) {
     struct pad_params p;
     memset(&p, 0, sizeof p);
     p.start = s->zone_start[i];
-    p.end = i + 1 < s->zone_count ? s->zone_start[i + 1] : sm->frames;
+    p.end = zone_end(s, i);
     p.loop = p.start;
     p.volume = 100;
     p.cutoff = 100;
@@ -256,7 +317,7 @@ static int32_t audition_position(const struct os *s) {
     long long heard = atomic_load(&s->engine->clock) - s->zone_clock0 - (s->rec.latency > 0 ? s->rec.latency : 424);
     if (heard < 0) heard = 0;
     int64_t at = s->zone_start[i] + heard * sm->rate / ENGINE_RATE;
-    int32_t end = i + 1 < s->zone_count ? s->zone_start[i + 1] : sm->frames;
+    int32_t end = zone_end(s, i);
     return at < end ? (int32_t)at : -1;
 }
 
@@ -265,7 +326,7 @@ static int insert_zone(struct os *s) {
     const struct sample *sm = sound(s);
     int c = s->zone_cur;
     if (!sm || s->zone_count >= ZONES_MAX || c < 0 || c >= s->zone_count) return 0;
-    int32_t a = s->zone_start[c], b = c + 1 < s->zone_count ? s->zone_start[c + 1] : sm->frames;
+    int32_t a = s->zone_start[c], b = zone_end(s, c);
     if (b - a < 2 * (MIN_ZONE_MS * sm->rate / 1000)) return 0;
     memmove(&s->zone_start[c + 2], &s->zone_start[c + 1], (size_t)(s->zone_count - c - 1) * sizeof s->zone_start[0]);
     s->zone_start[c + 1] = a + (b - a) / 2;
@@ -299,6 +360,7 @@ int zones_pad(struct os *s, struct ui *u, int slot) {
         s->zone_clock0 = atomic_load(&s->engine->clock);
         s->zone_start[0] = 0;
         s->zone_count = 1;
+        s->zone_end_last = 0;
         s->zone_phase = ZP_PLAY;
         return 1;
     }
@@ -340,6 +402,11 @@ static void value(const struct os *s, int f, char *b, size_t n) {
         snprintf(b, n, " %03ld.%03ld.%02ld ", units / 100000 % 1000, units / 100 % 1000, units % 100);
         break;
     }
+    case Z_END: {
+        long units = sm && sm->rate > 0 ? (long)((int64_t)zone_end(s, s->zone_cur) * 100000 / sm->rate) : 0;
+        snprintf(b, n, " %03ld.%03ld.%02ld ", units / 100000 % 1000, units / 100 % 1000, units % 100);
+        break;
+    }
     case Z_DEST:
         if (s->zone_dest == 0) snprintf(b, n, " NEW PROGRAM ");
         else snprintf(b, n, " BANK %c ", 'A' + s->zone_dest - 1);
@@ -352,7 +419,7 @@ static void value(const struct os *s, int f, char *b, size_t n) {
 }
 
 static const char *label(int f) {
-    static const char *const l[] = {"Mode:", "Sensitivity:", "Regions:", "Zone:", "Start:", "Assign to:", "Mute Grp:"};
+    static const char *const l[] = {"Mode:", "Sensitivity:", "Regions:", "Zone:", "Start:", "Assign to:", "Mute Grp:", "End:"};
     return l[f];
 }
 
@@ -406,6 +473,7 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
         } else if (input_down(in, IN_B2) && s->zone_count > 0) { // <Edit>: Edit Zones
             s->zone_phase = ZP_EDIT;
             s->cursor_zones = 1; // on Start:
+            s->zone_knob_zone = -1; // K1 and K2 catch up again
             if (s->zone_cur >= s->zone_count) s->zone_cur = 0;
         } else if (input_down(in, IN_B3)) {
             engine_note_off(s->engine, ZONE_PAD_VOICE);
@@ -443,8 +511,10 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
     if (editing) {
         s->cursor_zones = os_cursor_step(s, in, s->cursor_zones, n);
         int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
-        if (s->zone_phase == ZP_EDIT && in->shift && list[s->cursor_zones] == Z_START) d *= 10; // SHIFT: 10 ms a click
+        if (s->zone_phase == ZP_EDIT && in->shift && (list[s->cursor_zones] == Z_START || list[s->cursor_zones] == Z_END))
+            d *= 10; // SHIFT: 10 ms a click
         if (d && (sm || s->zone_phase == ZP_ASSIGN)) change(s, list[s->cursor_zones], d);
+        if (s->zone_phase == ZP_EDIT) edit_knobs(s, in);
     }
 
     char line[LCD_COLS + 8];
@@ -473,7 +543,8 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
     lcd_rule(u, 10, s->zone_count ? line : 0);
     for (int i = 0; i < n; i++) { // one a row, but Zone: and Start: share the third
         char b[LCD_COLS + 1];
-        int row = 11 + (list[i] == Z_START ? i - 1 : i), x = list[i] == Z_START ? 8 : 0;
+        int side = list[i] == Z_START || list[i] == Z_END; // beside Zone:, Start: over End:
+        int row = 11 + (side ? i - 1 : i), x = list[i] == Z_START ? 8 : list[i] == Z_END ? 10 : 0;
         int col = x + (int)strlen(label(list[i]));
         lcd_text(u, x, row, label(list[i]));
         value(s, list[i], b, sizeof b);
@@ -487,8 +558,7 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
     if (s->zone_phase == ZP_PLAY) ui_wake(u, 30);
     if (s->zone_phase == ZP_ASSIGN && s->zone_count) lcd_text(u, 0, 13, "Pads play the zones"); // under Mute Grp:
     if (s->zone_phase == ZP_EDIT) {
-        lcd_text(u, 0, 12, "Pads play and pick a zone");
-        lcd_text(u, 0, 13, "SHIFT+wheel: 10 ms a click");
+        lcd_text(u, 0, 13, "K1 Start K2 End Pads play");
     }
     lcd_rule(u, BOTTOM_ROW, 0);
 }
