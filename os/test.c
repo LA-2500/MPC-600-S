@@ -5441,6 +5441,28 @@ static void test_zones(const char *shot_dir) {
     // B2 <Edit>: Edit Zones. Insert splits the selected zone; its start moves; Delete takes it out.
     tap(IN_B2);
     CHECK(os.zone_phase == ZP_EDIT && os.cursor_zones == 1);
+    // SHIFT+B1 zooms in (not Delete), SHIFT+B2 out (not Insert); zoomed, K1 turns finer.
+    in = blank();
+    in.down = in.held = (1u << IN_B1) | (1u << IN_SHIFT), in.shift = 1;
+    frame(&in);
+    frame(&in);
+    CHECK(os.zone_zoom == 2 && os.zone_count == 2);
+    in = blank();
+    in.shift = 1, in.held = 1u << IN_SHIFT;
+    frame(&in);
+    if (shot_dir) write_shot(shot_dir, "zones_zoom");
+    int32_t before = os.zone_start[1];
+    os.knob_last[0] = 60;
+    in = blank();
+    in.knob_moved[0] = 1, in.knob[0] = 61; // one step: a 127th of the view, from where it is
+    frame(&in);
+    CHECK(os.zone_start[1] == before + (40000 >> 2) / 127);
+    os.zone_start[1] = before;
+    in = blank();
+    in.down = in.held = (1u << IN_B2) | (1u << IN_SHIFT), in.shift = 1;
+    frame(&in);
+    frame(&in);
+    CHECK(os.zone_zoom == 0 && os.zone_count == 2);
     tap(IN_B2);
     CHECK(os.zone_count == 3 && os.zone_cur == 2 && os.zone_start[1] == second && os.zone_start[2] > second);
     int32_t mid = os.zone_start[2];

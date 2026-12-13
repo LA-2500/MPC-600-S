@@ -227,6 +227,7 @@ static const struct {
      "Before <Do It>, the pads play the zones: pad 1 the first, on through the banks.\n"
      "B2 <Edit> opens Edit Zones: Zone picks a zone (or press its pad); K1 its Start, K2 its "
      "End (the next zone's start). The wheel moves them a millisecond a click, SHIFT+wheel 10. "
+     "SHIFT+B1 zooms in on the point, SHIFT+B2 out; zoomed, K1 and K2 turn finer. "
      "B2 <Insert> splits the zone in two, B1 <Delete> "
      "takes its start out, B3 <Done> goes back to assign."},
     {OS_MULTI, 0, "MULTI: Keygroup",

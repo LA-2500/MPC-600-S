@@ -168,6 +168,15 @@ static void edit_knobs(struct os *s, const struct input *in) {
         if (k == 0) lo = c ? s->zone_start[c - 1] + 1 : 0, hi = zone_end(s, c) - 1, v = s->zone_start[c];
         else lo = s->zone_start[c] + 1, hi = c + 1 < s->zone_count ? zone_end(s, c + 1) - 1 : (int32_t)sm->frames, v = zone_end(s, c);
         if (hi <= lo) continue;
+        if (s->zone_zoom > 0 && last >= 0) { // zoomed: fine steps from where the point is, a 127th of the view
+            int64_t w = (int64_t)sm->frames >> s->zone_zoom;
+            int step = (int)(w / 127) < 1 ? 1 : (int)(w / 127);
+            if (k == 0) set_start(s, (int64_t)v + (int64_t)(now - last) * step);
+            else set_end(s, (int64_t)v + (int64_t)(now - last) * step);
+            s->knob_caught[k] = 0; // zoomed back out, it catches up again
+            s->cursor_zones = k == 0 ? 1 : 2;
+            continue;
+        }
         int at = (int)((int64_t)(v - lo) * 127 / (hi - lo));
         int pos = os_knob_take(s, &s->knob_caught[k], last, now, at);
         if (pos < 0) continue;
@@ -423,6 +432,22 @@ static const char *label(int f) {
     return l[f];
 }
 
+// Edit Zones' view: the frames shown, from *w0 over *width; zoomed, centred on the point the
+// cursor is on (Start or End), even near the ends. Elsewhere the whole sound.
+static void view(const struct os *s, const struct sample *sm, int64_t *w0, int64_t *width) {
+    int64_t frames = sm->frames, w = frames;
+    *w0 = 0;
+    if (s->zone_phase == ZP_EDIT && s->zone_zoom > 0 && s->zone_count > 0) {
+        w = frames >> s->zone_zoom;
+        if (w < OS_WAVE_W / 2) w = OS_WAVE_W / 2;
+        if (w > frames) w = frames;
+        int c = s->zone_cur < s->zone_count ? s->zone_cur : 0;
+        int64_t focus = s->cursor_zones == 2 ? zone_end(s, c) : s->zone_start[c];
+        if (w < frames) *w0 = focus - w / 2;
+    }
+    *width = w;
+}
+
 static void draw_wave(struct ui *u, const struct os *s) {
     const struct os_pad *pad = &s->pads[s->selected];
     const struct sample *sm = pad->s;
@@ -430,27 +455,53 @@ static void draw_wave(struct ui *u, const struct os *s) {
         lcd_center(u, 6, "Press pad to select sample");
         return;
     }
-    int mid = WAVE_TOP + WAVE_H / 2, scale = 2; // the pad's overview is drawn at half height
-    for (int x = 0; x < OS_WAVE_W; x += 2)
-        for (int y = mid - pad->hi[x] / scale & ~1; y <= mid - pad->lo[x] / scale; y += 2) lcd_dot(u, 8 + x, y, LCD_FG);
-#define XPOS(f) (8 + (int)((int64_t)(f) * OS_WAVE_W / sm->frames) & ~1)
+    int64_t w0, width, frames = sm->frames;
+    view(s, sm, &w0, &width);
+    int mid = WAVE_TOP + WAVE_H / 2, scale = 2; // drawn at half height
+    for (int x = 0; x < OS_WAVE_W; x += 2) {
+        int lo, hi;
+        if (width == frames) {
+            lo = pad->lo[x], hi = pad->hi[x];
+        } else {
+            int64_t a = w0 + (int64_t)x * width / OS_WAVE_W, b = w0 + (int64_t)(x + 2) * width / OS_WAVE_W;
+            if (b <= 0 || a >= frames) continue; // before the sound starts or after it ends: blank
+            os_column_peaks(sm, a, b, &lo, &hi);
+        }
+        for (int y = mid - hi / scale & ~1; y <= mid - lo / scale; y += 2) lcd_dot(u, 8 + x, y, LCD_FG);
+    }
+#define XPOS(f) ((int)(((int64_t)(f) - w0) * OS_WAVE_W / width) & ~1)
+#define SHOWN(x) ((x) >= 0 && (x) < OS_WAVE_W)
     for (int i = 0; i < s->zone_count; i++) { // zone starts: dashed, the selected one solid
         int x = XPOS(s->zone_start[i]), solid = (s->zone_mode != ZONE_PAD || s->zone_phase >= ZP_ASSIGN) && i == s->zone_cur;
+        if (!SHOWN(x)) continue;
         for (int y = WAVE_TOP; y < WAVE_TOP + WAVE_H; y += 2)
-            if (solid || (y / 2) % 3 != 2) lcd_dot(u, x, y, LCD_FG);
+            if (solid || (y / 2) % 3 != 2) lcd_dot(u, 8 + x, y, LCD_FG);
+    }
+    if (s->zone_count && s->zone_end_last > 0) { // the last zone cut short (K2): its end dashed
+        int x = XPOS(zone_end(s, s->zone_count - 1));
+        if (SHOWN(x))
+            for (int y = WAVE_TOP; y < WAVE_TOP + WAVE_H; y += 2)
+                if ((y / 2) % 3 != 2) lcd_dot(u, 8 + x, y, LCD_FG);
     }
     if (s->zone_phase == ZP_PLAY) { // the play position, as a bar above the waveform
         int x = XPOS(play_position(s));
-        for (int y = WAVE_TOP - 6; y < WAVE_TOP; y += 2) lcd_dot(u, x, y, LCD_FG);
+        if (SHOWN(x))
+            for (int y = WAVE_TOP - 6; y < WAVE_TOP; y += 2) lcd_dot(u, 8 + x, y, LCD_FG);
     } else if (s->zone_phase >= ZP_ASSIGN) { // a zone a pad played: a line where it is
         int32_t head = audition_position(s);
-        if (head >= 0) os_draw_playhead(u, XPOS(head), WAVE_TOP, WAVE_H);
+        if (head >= 0 && SHOWN(XPOS(head))) os_draw_playhead(u, 8 + XPOS(head), WAVE_TOP, WAVE_H);
     } else { // a zone, or the pad, played: a line where it is
         int64_t head = os_playhead(s);
-        if (head >= 0 && head < sm->frames) os_draw_playhead(u, XPOS(head), WAVE_TOP, WAVE_H);
+        if (head >= 0 && head < frames) os_draw_playhead(u, 8 + XPOS(head), WAVE_TOP, WAVE_H);
     }
     for (int i = 1; i < s->zone_nonsets; i++) // transients: a tick under the waveform
-        lcd_dot(u, XPOS(s->zone_onsets[i]), WAVE_TOP + WAVE_H + 2, LCD_FG);
+        if (SHOWN(XPOS(s->zone_onsets[i]))) lcd_dot(u, 8 + XPOS(s->zone_onsets[i]), WAVE_TOP + WAVE_H + 2, LCD_FG);
+    if (width < frames) { // zoomed: how far, by the pad's name
+        char z[8];
+        snprintf(z, sizeof z, "x%d", 1 << s->zone_zoom);
+        lcd_text(u, LCD_COLS - (int)strlen(z), 3, z);
+    }
+#undef SHOWN
 #undef XPOS
 }
 
@@ -480,7 +531,14 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
             assign(s, u);
         }
     } else if (s->zone_phase == ZP_EDIT) {
-        if (input_down(in, IN_B1)) delete_zone(s); // <Delete>
+        if (in->shift && (input_down(in, IN_B1) || input_down(in, IN_B2))) { // SHIFT+B1 zoom in, SHIFT+B2 out
+            if (input_down(in, IN_B1) && s->zone_zoom < OS_ZOOM_MAX) s->zone_zoom++;
+            if (input_down(in, IN_B2) && s->zone_zoom > 0) s->zone_zoom--;
+            s->knob_caught[0] = s->knob_caught[1] = 0;
+            char msg[24];
+            snprintf(msg, sizeof msg, "Zoom: x%d", 1 << s->zone_zoom);
+            os_toast(s, u, msg);
+        } else if (input_down(in, IN_B1)) delete_zone(s); // <Delete>
         else if (input_down(in, IN_B2) && !insert_zone(s)) os_toast(s, u, s->zone_count >= ZONES_MAX ? "No room for more zones" : "Zone too short to split");
         else if (input_down(in, IN_B3)) { // <Done>: back to where they go
             s->zone_phase = ZP_ASSIGN;
@@ -522,6 +580,10 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
         lcd_text(u, 0, KEY_ROW, "<Cancel>");
         lcd_text(u, 10, KEY_ROW, "<Edit>");
         lcd_text(u, 19, KEY_ROW, "<Do It>");
+    } else if (s->zone_phase == ZP_EDIT && in->shift) { // SHIFT held: the zoom keys
+        lcd_text(u, 0, KEY_ROW, "<Zoom +>");
+        lcd_text(u, 9, KEY_ROW, "<Zoom ->");
+        lcd_text(u, 20, KEY_ROW, "<Done>");
     } else if (s->zone_phase == ZP_EDIT) {
         lcd_text(u, 0, KEY_ROW, "<Delete>");
         lcd_text(u, 9, KEY_ROW, "<Insert>");
@@ -535,7 +597,7 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
         lcd_text(u, 19, KEY_ROW, "<Do It>");
     }
     lcd_rule(u, TITLE_ROW, s->zone_phase == ZP_EDIT ? "Edit Zones" : "Zone Assign");
-    snprintf(line, sizeof line, "Pad:%c%02d %.17s", 'A' + s->selected / 16, s->selected % 16 + 1,
+    snprintf(line, sizeof line, "Pad:%c%02d %.13s", 'A' + s->selected / 16, s->selected % 16 + 1,
              sm ? s->pads[s->selected].name : "(empty)");
     lcd_text(u, 0, 3, line);
     draw_wave(u, s);

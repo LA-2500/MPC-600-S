@@ -1906,6 +1906,9 @@ static void marker(struct ui *u, int x, int gap, uint32_t color) {
 }
 
 // The lowest and highest level in frames [a, b), scaled to the waveform's half height.
+static void column_peaks(const struct sample *sm, int64_t a, int64_t b, int *lo, int *hi);
+void os_column_peaks(const struct sample *sm, int64_t a, int64_t b, int *lo, int *hi) { column_peaks(sm, a, b, lo, hi); }
+
 static void column_peaks(const struct sample *sm, int64_t a, int64_t b, int *lo, int *hi) {
     float l = 0, h = 0;
     if (b <= a) b = a + 1;

@@ -18,7 +18,7 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.2B"
+#define OS_NUMBER "2.2C"
 #define OS_VERSION "LA Version " OS_NUMBER " (12/12/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
@@ -393,6 +393,7 @@ struct os {
     int zone_count, zone_cur, cursor_zones, zone_return;
     long long zone_clock0;                  // the engine clock when the sound started playing through
     int32_t zone_end_last;                  // where the last zone ends (K2 on Edit Zones), or 0: the sound's end
+    int zone_zoom;                          // Edit Zones' waveform zoom (SHIFT+B1 in, SHIFT+B2 out), 0 the whole sound
     int zone_knob_zone;                     // Edit Zones: the zone K1 and K2 last caught on
     int zone_aud;                           // the zone a pad is playing on the prompt or Edit Zones, or -1
     int zone_dest, zone_mgrp;               // the assign prompt: 0 a new program, else 1 + an empty bank; mute group
@@ -852,7 +853,8 @@ int os_save_settings(const struct os *s);
 void zones_defaults(struct os *s);
 void zones_open(struct os *s);
 void zones_frame(struct os *s, struct ui *u, const struct input *in);
-int zones_pad(struct os *s, struct ui *u, int slot); // 1 when the hit marked a zone or started the sound
+int zones_pad(struct os *s, struct ui *u, int slot);
+void os_column_peaks(const struct sample *sm, int64_t a, int64_t b, int *lo, int *hi); // frames [a, b): one waveform column // 1 when the hit marked a zone or started the sound
 
 // The S600 screen and 16 Levels, in s600.c.
 void s600_defaults(struct s600_params *q);
