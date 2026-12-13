@@ -36,6 +36,11 @@ void alsa_out_set_master(struct master *m);
 // USB Audio Out: the master mix (after Master FX, before the main volume) to a computer over USB,
 // through the USB audio gadget. On or off; with no computer it waits and tries again.
 void alsa_out_set_usb_out(int on);
+// USB capture also needs running playback for the gadget's shared-clock timing.
+static inline int alsa_out_usb_playback_needed(int send_mix, int capture, int held, int outs) {
+    return (send_mix || capture) && !held && !outs;
+}
+
 // USB individual outs: the engine's eight output channels to the outs' own USB audio device
 // (see usbmode_outs), while on. Starts its thread the first time.
 void alsa_out_set_usb_outs(int on);
