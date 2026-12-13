@@ -2146,9 +2146,16 @@ static void import_frame(struct os *s, struct ui *u, const struct input *in) {
 // B2 turns the preview on or off, as Sample Select's; SHIFT + B1 renames, SHIFT + B2 deletes (asked first).
 static void load_item(struct os *s); // the load, through its questions
 
+static void load_item_kept(struct os *s);
+
 static void load_item(struct os *s) {
     if (s->disk_clear && clear_ok(s->disk_type)) s->disk_ask = 'C';          // Clear all first?
-    else if (is_prog(s->disk_type) && !(s->disk_type == DISK_XLPGM && s->disk_nfiles && xl_file(DISK_XLPGM, s->disk_files[s->disk_file]) &&
+    else load_item_kept(s);
+}
+
+// The load with nothing else cleared: a program file only replaces the program it goes into.
+static void load_item_kept(struct os *s) {
+    if (is_prog(s->disk_type) && !(s->disk_type == DISK_XLPGM && s->disk_nfiles && xl_file(DISK_XLPGM, s->disk_files[s->disk_file]) &&
                                        ends_ci(s->disk_files[s->disk_file], ".aps")))
         s->disk_ask = 'P'; // into which program (an .APS: into the empty ones)
     else if (s->disk_type == DISK_ARP) s->disk_ask = 'P'; // into which USER pattern
@@ -2348,11 +2355,18 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
             lcd_rule(u, BOTTOM_ROW, 0);
             return;
         }
+        if (input_down(in, IN_B2) && s->disk_ask == 'C') { // <No Clear>: loaded as with Clear all NO
+            s->disk_ask = 0;
+            load_item_kept(s);
+            lcd_rule(u, BOTTOM_ROW, 0);
+            return;
+        }
         if (input_down(in, IN_B3) && s->disk_ask == 'C') { // Clear all, then the load
             disk_clear_all(s);
             s->disk_ask = 0, s->disk_pending = 'L';
         } else if (input_down(in, IN_B3)) s->disk_pending = s->disk_ask == 'P' || s->disk_ask == 'O' ? 'L' : s->disk_ask, s->disk_ask = 0;
-        lcd_text(u, 0, KEY_ROW, s->disk_ask == 'P' ? "<Cancel>" : "<No>");
+        lcd_text(u, 0, KEY_ROW, s->disk_ask == 'P' || s->disk_ask == 'C' ? "<Cancel>" : "<No>");
+        if (s->disk_ask == 'C') lcd_text(u, 9, KEY_ROW, "<No Clear>");
         if (s->disk_ask == 'P' && s->disk_type != DISK_ARP) lcd_text(u, 9, KEY_ROW, "<To Empty>");
         if (s->disk_ask == 'E' && has_autoload(s)) lcd_text(u, 7, KEY_ROW, "<Autoload>");
         lcd_text(u, 21, KEY_ROW, "<Yes>");
