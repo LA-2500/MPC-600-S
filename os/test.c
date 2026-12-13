@@ -789,6 +789,8 @@ static void test_browser(const char *shot_dir) {
     if (!f) return;
     fwrite(b, 1, len, f);
     fclose(f);
+    f = fopen("build/os/fbtest/Drums/Zz.txt", "wb"); // not a sound: listed all the same
+    if (f) fputs("notes", f), fclose(f);
 
     engine_init(&e);
     os_init(&os, &e);
@@ -873,6 +875,17 @@ static void test_browser(const char *shot_dir) {
     in.encoder = -1;
     frame(&in);
     CHECK(os.preview_at == 0); // and scrolling stays silent while it is off
+
+    // Every file is listed; one that is not a WAV or SND stays on the list and loads nothing.
+    int txt = -1;
+    for (int i = 0; i < os.browser.count; i++)
+        if (strcmp(os.browser.entries[i].name, "Zz.txt") == 0) txt = i;
+    CHECK(txt >= 0);
+    in = blank();
+    in.encoder = txt - os.browser.cursor;
+    frame(&in);
+    tap(IN_B3);
+    CHECK(os.screen == OS_BROWSER && strcmp(os.pads[0].name, "Snare") == 0);
 
     // The SAMPLE button leaves from inside a folder and keeps that folder.
     tap(IN_SAMPLE);
@@ -3186,21 +3199,39 @@ static void test_s600_resonance(void) {
 }
 
 // Shift + Pad 10 turns Timing Correct off, then back on at the note value it had.
-// On the main screen the slider picks the track on any field but BPM, Chn and Pgm.
+// On the main screen the slider picks the track on any field but BPM, Chn and Pgm, once it
+// reaches the track: a slider resting elsewhere that shakes never jumps the track (track 1,
+// record, stop, TR+ went to track 78: the slider sat near the top).
 static void test_main_slider(void) {
     seq_fresh();
     os.cursor_play = 0; // Seq:
+    os.fader_last = -1;
     struct input in = blank();
-    in.fader_moved = 1, in.fader = 127;
+    in.fader_moved = 1, in.fader = 100; // far from track 1: nothing
+    frame(&in);
+    CHECK(os.seq.track == 0);
+    in.fader = 101; // a shake at rest: still nothing
+    frame(&in);
+    CHECK(os.seq.track == 0);
+    for (int f = 0; f <= 127; f += 8) in.fader = f, frame(&in); // swept from the bottom: it catches, then follows
+    in.fader = 127;
     frame(&in);
     CHECK(os.seq.track == SEQ_TRACKS - 1 && os.seq.current == 0);
     os.cursor_play = 1; // BPM: the tempo, not the track
     in.fader = 0;
     frame(&in);
     CHECK(os.seq.track == SEQ_TRACKS - 1 && os.seq.sequence[0].tempo10 == 300);
-    os.cursor_play = 7; // Type: the track again
+    os.cursor_play = 7; // Type: the track again, caught again on the way down
+    for (int f = 127; f >= 0; f -= 8) in.fader = f, frame(&in);
+    in.fader = 0;
     frame(&in);
     CHECK(os.seq.track == 0);
+    // TR+ moves the track away from the slider: a shake of the slider leaves it there
+    for (int i = 0; i < 5; i++) tap(IN_B3);
+    CHECK(os.seq.track == 5);
+    in.fader = 2;
+    frame(&in);
+    CHECK(os.seq.track == 5);
 }
 
 static void test_tc_toggle(void) {

@@ -1689,8 +1689,7 @@ static void set_home(struct os *s, const struct ui *u) {
 }
 
 static void open_browser(struct os *s, const struct ui *u) {
-    static const char *const wav[] = {".wav", 0}; // any case
-    files_init(&s->browser, s->browser_root, wav);
+    files_init(&s->browser, s->browser_root, NULL); // every file: WAV and .SND load, the rest are named
     // The last folder this session, else the home folder. A folder that has gone, such as a
     // removed card, leaves the storage list showing.
     if (s->browser_dir[0]) {
@@ -1958,7 +1957,7 @@ static void draw_wave(struct ui *u, const struct os *s, const struct os_pad *pad
                       int64_t focus, int64_t dashed) {
     if (!pad->s) {
         lcd_center(u, 6, "Empty pad");
-        lcd_center(u, 8, "SAMPLE SELECT loads WAV");
+        lcd_center(u, 8, "SAMPLE SELECT: WAV, SND");
         return;
     }
     const struct sample *sm = pad->s;
@@ -2535,11 +2534,21 @@ static void browser_back(struct os *s, const struct ui *u) {
     }
 }
 
+static int ends_in(const char *name, const char *ext) { // any case
+    size_t n = strlen(name), e = strlen(ext);
+    return n > e && strcasecmp(name + n - e, ext) == 0;
+}
+
 static void browser_load(struct os *s, const struct ui *u, const char *path, const char *file) {
-    struct sample *n = wav_load(path);
+    int snd = ends_in(file, ".snd");
+    if (!snd && !ends_in(file, ".wav")) { // the browser lists every file; only sounds load
+        toast(s, u, "Not a WAV or SND");
+        return;
+    }
+    struct sample *n = snd ? snd_load(path, NULL) : wav_load(path);
     sound_screen(s);
     if (!n) {
-        toast(s, u, "Could not read that WAV");
+        toast(s, u, snd ? "Could not read that SND" : "Could not read that WAV");
         return;
     }
     char name[sizeof s->pads[0].name];
@@ -2635,8 +2644,10 @@ static void preview_start(struct os *s) {
     char path[FILES_PATH];
     int len = snprintf(path, sizeof path, "%s/%s", fb->cwd, fb->entries[fb->cursor].name);
     if (len < 0 || len >= (int)sizeof path) return;
-    struct sample *n = wav_load_start(path, PREVIEW_MAX_BYTES);
-    if (!n) return;
+    const char *name = fb->entries[fb->cursor].name;
+    struct sample *n = ends_in(name, ".snd") ? snd_load(path, NULL)
+                       : ends_in(name, ".wav") ? wav_load_start(path, PREVIEW_MAX_BYTES) : NULL;
+    if (!n) return; // not a sound: silent
     struct pad_params p;
     os_default_params(&p, n->frames);
     s->preview = n;

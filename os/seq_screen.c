@@ -1091,13 +1091,25 @@ void seq_screen_frame(struct os *s, struct ui *u, const struct input *in) {
         int f = in->fader;
         switch (MAIN_FIELDS[s->cursor_play].id) {
         case F_BPM: *seq_tempo_ref(sq) = (300 + 2700 * f / 127) / 10 * 10; break; // whole BPM
-        default: sq->track = f * (SEQ_TRACKS - 1) / 127; break;
+        default: { // the track, once the slider reaches it: a slider at rest that shakes (pressing REC or
+            // STOP) never jumps the track to where the slider sits
+            if (s->main_fader_track != sq->track) s->main_fader_caught = 0; // moved by TR-/TR+, K1 or the wheel
+            int at = sq->track * 127 / (SEQ_TRACKS - 1), last = s->fader_last;
+            if (!s->main_fader_caught) {
+                int crossed = last >= 0 && ((last <= at && f >= at) || (last >= at && f <= at));
+                if (crossed || abs(f - at) <= 2) s->main_fader_caught = 1;
+            }
+            if (s->main_fader_caught) sq->track = f * (SEQ_TRACKS - 1) / 127;
+            s->main_fader_track = sq->track;
+            break;
+        }
         case F_CHN: t->channel = f * 16 / 127; break;
         case F_PGM:
             if (t->type != TRACK_MIDI) t->kit = f * (OS_PROGRAMS - 1) / 127;
             else t->program = f * 128 / 127;
             break;
         }
+        s->fader_last = f;
     }
 
     if (lcd_layout == LAYOUT_2000XL) {

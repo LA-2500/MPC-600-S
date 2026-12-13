@@ -459,7 +459,7 @@ void s600_frame(struct os *s, struct ui *u, const struct input *in) {
     lcd_rule(u, TITLE_ROW, title);
     if (!pad->s) {
         lcd_center(u, 6, "Empty pad");
-        lcd_center(u, 8, "SAMPLE SELECT loads WAV");
+        lcd_center(u, 8, "SAMPLE SELECT: WAV, SND");
         lcd_rule(u, BOTTOM_ROW, s->edit_all ? "ALL PADS" : 0);
         return;
     }

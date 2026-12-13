@@ -428,6 +428,7 @@ struct os {
     int nmemory;
     int repeat_pad[16]; // pads held while Note Repeat plays them
     int fader_last, fader_caught;
+    int main_fader_caught, main_fader_track; // the main page's slider on Trk: it takes the track once it reaches it
     int ext_fader;       // the slider's position from MIDI IN (Fader CC) + 1, for the next frame; 0 none
     int do_op;           // the Trim page's selected <Do> action
     int cursor_loop;     // the Loop screen's field: 0 Loop on/off, 1 Loop St, 2 Loop End, 3 Do
