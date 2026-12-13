@@ -18,7 +18,7 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.2G"
+#define OS_NUMBER "2.2H"
 #define OS_VERSION "LA Version " OS_NUMBER " (12/13/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
@@ -530,6 +530,8 @@ struct os {
     char disk_files[DISK_FILES_MAX][64];
     unsigned char disk_isdir[DISK_FILES_MAX]; // each entry: 0 a saved item, 1 a folder, 2 ".." (up a folder)
     signed char disk_ftype[DISK_FILES_MAX];   // LOAD: what each entry loads as (a DISK_ type), -1 not one the MPC reads
+    int disk_hold; // the load waits a frame: "Working..." drawn first (Sample Select's, which drew nothing)
+    int disk_from_select; // LOAD opened by Sample Select's <Load>: back there once the load is done or cancelled
     char disk_load_at[512]; // the folder last loaded from (or browsed to, loading): every type's loads open there
     char disk_at[512];    // the folder browsed to, anywhere on the card; "" for the type's own: where saves go and loads come from
     int disk_newdir;      // naming a new folder (the name field holds its name)

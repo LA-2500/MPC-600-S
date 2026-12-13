@@ -837,13 +837,23 @@ static void test_browser_any_file(void) {
     CHECK(os.disk_pending == 'L' || os.disk_ask);
     CHECK(os.disk_nfiles == 1 + 702 && file_at("s699.wav") == os.disk_nfiles - 1); // all of it, in order (.. first, capitals before small)
     struct input in = blank();
+    if (os.disk_pending == 'L') {
+        frame(&in); // "Working..." drawn first, the load not yet (the screen was not blank while it loads)
+        CHECK(os.screen == OS_DISK && os.disk_pending == 'L');
+    }
     frame(&in); // the load itself (not a real .sq6: it fails, said so)
+    CHECK(os.screen == OS_BROWSER && !os.disk_from_select); // done: back to Sample Select, not left on LOAD
+    { struct input z = blank(); frame(&z); int c = 0; // and it is drawn
+      for (int i = 1; i < UI_W * UI_H; i++) c += px[i] != px[0];
+      CHECK(os.screen == OS_BROWSER && c > 1000); }
     os.disk_ask = 0, os.screen = OS_SAMPLE;
     tap(IN_SAMPLE_SELECT);
     for (int i = 0; i < os.browser.count; i++)
         if (!strcmp(os.browser.entries[i].name, "Zz.txt")) os.browser.cursor = i;
     tap(IN_B3);
     CHECK(os.screen == OS_DISK && os.disk_ask == 'U'); // said so
+    tap(IN_B3); // <OK>: back to Sample Select
+    CHECK(os.screen == OS_BROWSER && !os.disk_ask);
     os.data_dir = 0, os.browser_root = 0, os.browser_dir[0] = 0, os.disk_ask = 0;
     system("rm -rf build/os/sstest");
 }
@@ -7791,6 +7801,7 @@ static void test_xpm(const char *shot_dir) {
         CHECK(os.disk_ask == 'P' && os.lp_kit);
         os.disk_which = 5;
         os_frame(&now, &k, &os); // <Yes>
+        if (shot_dir) write_shot(shot_dir, "disk_xpm_yes");
         k = blank(), os_frame(&now, &k, &os), os_frame(&now, &k, &os);
         CHECK(os.programs[5].pads[2].s && !os.lp_kit && !os.lp_s && !os.lp_at && os.lp_loaded); // the pads: the program's
         now.now_ms += 1000, k = blank(), os_frame(&now, &k, &os);

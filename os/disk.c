@@ -1699,7 +1699,7 @@ void disk_open(struct os *s, int mode, int type) {
     s->screen = OS_DISK;
     s->disk_mode = mode, s->disk_type = type;
     s->disk_cursor = s->disk_mode == DISK_SAVE ? DF_NAME : DF_MODE;
-    s->disk_ask = 0, s->disk_renaming = 0, s->disk_pending = 0, s->disk_newdir = 0;
+    s->disk_ask = 0, s->disk_renaming = 0, s->disk_pending = 0, s->disk_newdir = 0, s->disk_from_select = 0, s->disk_hold = 0;
     s->disk_used = 1, s->disk_page = 0; // Clear all stays as it was set, for the next load too
     s->disk_which = is_prog(type) ? s->program : is_seqtype(type) ? s->seq.current : 0;
     restore_folder(s); // where this type was last used; its own folder to start with
@@ -1914,7 +1914,7 @@ static void perform(struct os *s, struct ui *u, int action) {
             else if (s->mpc_missing) snprintf(msg, sizeof msg, "%d pads; %d WAVs not found", pads, s->mpc_missing);
             else if (mixed) snprintf(msg, sizeof msg, "%d pads; %d mixed", pads, mixed);
             else if (layers) snprintf(msg, sizeof msg, "%d pads; %d layered, 1 kept", pads, layers);
-            else snprintf(msg, sizeof msg, "Loaded %d pads", pads);
+            else snprintf(msg, sizeof msg, "Program %02d: %d pads", s->disk_which + 1, pads);
             os_toast(s, u, msg);
             list_files(s);
             return;
@@ -2188,6 +2188,8 @@ int disk_load_file(struct os *s, const char *dir, const char *name) {
     s->disk_file = at;
     disk_keep_bar(s);
     if (s->disk_isdir[at] == 1 && s->disk_ftype[at] != DISK_XLPRJ) return -1; // a plain folder
+    s->disk_from_select = 1; // loaded or cancelled: back to Sample Select, not left on LOAD
+    s->disk_hold = 1;
     if (s->disk_ftype[at] < 0) s->disk_ask = 'U'; // not a file the MPC reads: said so
     else load_entry(s, s->disk_ftype[at]);
     return 0;
@@ -2208,6 +2210,8 @@ int disk_highlighted(const struct os *s, char *key, size_t kn, char *path, size_
     }
     return t;
 }
+
+static void busy_box(const struct os *s, struct ui *u);
 
 static void browse_frame(struct os *s, struct ui *u, const struct input *in) {
     int n = s->disk_nfiles;
@@ -2287,11 +2291,49 @@ static void browse_frame(struct os *s, struct ui *u, const struct input *in) {
     }
     if (s->disk_clear) lcd_inverse(u, 0, 13, " Clear all: YES ");
     lcd_rule(u, BOTTOM_ROW, 0);
+    busy_box(s, u); // a load starting: said so over the list
 }
 
+// What is about to happen, plainly, while it does: a load, a save... (drawn the frame before it starts)
+static void busy_box(const struct os *s, struct ui *u) {
+    if (!s->disk_pending) return;
+    static const char *const WHAT[DISK_TYPES] = {"project", "program", "sample", "settings", "autoload", "FX chain", "arp pattern",
+                                                 "track FX", "S600 osc", ".SND", "XPM program", "sequence", "MIDI file", "2000XL file", "2000XL program", "2000XL project", "MPC file", "MPC program", "MPC project", "", "", "", ""};
+    char a[40];
+    int act = s->disk_pending;
+    if (act == 'E') snprintf(a, sizeof a, "Starting export");
+    else if (act == 'S') snprintf(a, sizeof a, "Saving %s", WHAT[s->disk_type]);
+    else if (act == 'L') snprintf(a, sizeof a, "Loading %s", WHAT[s->disk_type]);
+    else if (act == 'D') snprintf(a, sizeof a, "Deleting");
+    else if (act == 'N') snprintf(a, sizeof a, "Making folder");
+    else snprintf(a, sizeof a, "Renaming");
+    lcd_fill(u, LCD_X, 5 * CELL_H - 4, UI_W - 2 * LCD_X, 3 * CELL_H + 8, LCD_FG);
+    char b[48];
+    snprintf(b, sizeof b, "%.24s", a);
+    lcd_inverse(u, (LCD_COLS - (int)strlen(b)) / 2, 5, b);
+    lcd_inverse(u, (LCD_COLS - 14) / 2, 7, "Please wait...");
+    ui_wake(u, 1);
+}
+
+static void disk_frame_in(struct os *s, struct ui *u, const struct input *in);
+
+// A load Sample Select started: once its questions are answered and it is done (or cancelled), back
+// to Sample Select. Left on LOAD, B1 there is <New> and asks "Start a new project?".
 void disk_frame(struct os *s, struct ui *u, const struct input *in) {
+    int busy = s->disk_ask || s->disk_pending;
+    disk_frame_in(s, u, in);
+    s->disk_hold = 0;
+    if (s->disk_from_select && s->screen == OS_DISK && busy && !s->disk_ask && !s->disk_pending && !s->imp) {
+        s->disk_from_select = 0;
+        s->screen = OS_BROWSER;
+        ui_wake(u, 1);
+    }
+}
+
+static void disk_frame_in(struct os *s, struct ui *u, const struct input *in) {
     if (export_progress(s, u)) return;
-    if (s->disk_pending) { // drawn "Working..." last frame: now it happens
+    if (s->disk_pending && s->disk_hold) ui_wake(u, 1); // not drawn yet: "Working..." first, then the load
+    else if (s->disk_pending) { // drawn "Working..." last frame: now it happens
         int a = s->disk_pending;
         s->disk_pending = 0;
         perform(s, u, a);
@@ -2366,6 +2408,13 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in) {
             disk_clear_all(s);
             s->disk_ask = 0, s->disk_pending = 'L';
         } else if (input_down(in, IN_B3)) s->disk_pending = s->disk_ask == 'P' || s->disk_ask == 'O' ? 'L' : s->disk_ask, s->disk_ask = 0;
+        if (!s->disk_ask) { // answered: no question left to draw (it read "Replace <name>?" all through the load)
+            lcd_rule(u, TITLE_ROW, "Save/Load");
+            lcd_rule(u, BOTTOM_ROW, 0);
+            busy_box(s, u);
+            ui_wake(u, 1);
+            return;
+        }
         lcd_text(u, 0, KEY_ROW, s->disk_ask == 'P' || s->disk_ask == 'C' ? "<Cancel>" : "<No>");
         if (s->disk_ask == 'C') lcd_text(u, 9, KEY_ROW, "<No Clear>");
         if (s->disk_ask == 'P' && s->disk_type != DISK_ARP) lcd_text(u, 9, KEY_ROW, "<To Empty>");
@@ -2686,22 +2735,5 @@ folder_row:
         lcd_text(u, 0, 13, v);
     }
     lcd_rule(u, BOTTOM_ROW, 0);
-    if (s->disk_pending) { // what is about to happen, plainly, while it does
-        static const char *const WHAT[DISK_TYPES] = {"project", "program", "sample", "settings", "autoload", "FX chain", "arp pattern",
-                                                     "track FX", "S600 osc", ".SND", "XPM program", "sequence", "MIDI file", "2000XL file", "2000XL program", "2000XL project", "MPC file", "MPC program", "MPC project", "", "", "", ""};
-        char a[40];
-        int act = s->disk_pending;
-        if (act == 'E') snprintf(a, sizeof a, "Starting export");
-        else if (act == 'S') snprintf(a, sizeof a, "Saving %s", WHAT[s->disk_type]);
-        else if (act == 'L') snprintf(a, sizeof a, "Loading %s", WHAT[s->disk_type]);
-        else if (act == 'D') snprintf(a, sizeof a, "Deleting");
-        else if (act == 'N') snprintf(a, sizeof a, "Making folder");
-        else snprintf(a, sizeof a, "Renaming");
-        lcd_fill(u, LCD_X, 5 * CELL_H - 4, UI_W - 2 * LCD_X, 3 * CELL_H + 8, LCD_FG);
-        char b[48];
-        snprintf(b, sizeof b, "%.24s", a);
-        lcd_inverse(u, (LCD_COLS - (int)strlen(b)) / 2, 5, b);
-        lcd_inverse(u, (LCD_COLS - 14) / 2, 7, "Please wait...");
-        ui_wake(u, 1);
-    }
+    busy_box(s, u);
 }
