@@ -402,6 +402,10 @@ static void usb_take(float *in, int frames) {
 // thread feeds the gadget from it on the computer's clock, reading a hair faster or slower to
 // keep the ring half full, as the input does. With no computer recording, the ring simply
 // runs on and nothing waits. The audio thread never touches the gadget.
+// While USB capture is selected, keep playback running even with USB Audio Out
+// OFF, feeding zeros instead of the mix. The 6.12.60 gadget driver otherwise
+// skips fractional packet sizing when ALSA playback is inactive (40k instead
+// of 44.1k at high speed), conflicting with the stock shared-clock descriptor.
 
 static atomic_int outs_active; // the USB individual outs have the device (8 channels): USB Audio Out stands aside
 
@@ -468,7 +472,8 @@ static void *usbo_thread(void *arg) {
     float f[256 * 2];
     unsigned char raw[256 * 2 * 4];
     while (atomic_load(&usbo.run)) {
-        if (!atomic_load(&usbo.on) || atomic_load(&usbo.held) || atomic_load(&outs_active)) { // off, USB mode, or the outs have it
+        int send_mix = atomic_load(&usbo.on);
+        if (!alsa_out_usb_playback_needed(send_mix, atomic_load(&usb.live), atomic_load(&usbo.held), atomic_load(&outs_active))) {
             usbo_close_fd();
             nap_ms(200);
             continue;
@@ -493,7 +498,8 @@ static void *usbo_thread(void *arg) {
             if (ioctl(usbo.fd, SNDRV_PCM_IOCTL_PREPARE) != 0) usbo_close_fd();
             continue;
         }
-        usbo_take(f, 256);
+        if (send_mix) usbo_take(f, 256);
+        else memset(f, 0, sizeof f); // keep USB timing active without sending the mix
         for (int i = 0; i < 256 * 2; i++) {
             float x = f[i] > 1.0f ? 1.0f : f[i] < -1.0f ? -1.0f : f[i];
             int32_t a = (int32_t)(x * 2147483392.0f);
