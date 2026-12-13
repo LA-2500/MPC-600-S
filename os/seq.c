@@ -364,7 +364,7 @@ static void tell_heard(struct seq *s, const struct block *b, const struct seq_se
         const struct seq_track *k = &q->track[t];
         if (!seq_track_used(k)) continue;
         int heard = !k->mute && (!solo || k->solo);
-        engine_track_mix(b->e, t + 1, heard ? k->level : 0, k->pan);
+        engine_track_mix_now(b->e, t + 1, heard ? k->level : 0, k->pan); // the audio thread: not through the ring
     }
 }
 

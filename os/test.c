@@ -300,6 +300,30 @@ static void test_gate(void) {
     sample_free(s);
 }
 
+// The sequencer's recorded mutes, from the audio thread, set the track mix at once and leave
+// the ring (the UI thread's alone) untouched: two writers lost events, among them note-offs,
+// and a Note On pad then played its whole sample.
+static void test_mix_from_audio_thread(void) {
+    engine_init(&e);
+    struct sample *s = constant(44100);
+    struct pad_params p = params(44100);
+    p.gate = 1;
+    p.decay_ms = 10;
+    engine_note_on_layers(&e, 2, 127, 0, s, 0, &p, 3, 100, 0);
+    render(128);
+    unsigned head = atomic_load(&e.head);
+    engine_track_mix_now(&e, 3, 0, 20);
+    CHECK(atomic_load(&e.head) == head);
+    CHECK(e.trk_cut[3] == 100 && e.trk_pan[3] == 20);
+    int followed = 0;
+    for (int i = 0; i < ENGINE_VOICES; i++) followed += e.voice[i].stage != 0 && e.voice[i].track == 3 && e.voice[i].track_cut == 100;
+    CHECK(followed == 1);
+    engine_note_off(&e, 2);
+    for (int i = 0; i < 30; i++) render(128);
+    CHECK(voices() == 0);
+    sample_free(s);
+}
+
 static void test_one_shot_ignores_release(void) {
     engine_init(&e);
     struct sample *s = constant(4096);
@@ -12019,6 +12043,7 @@ int main(int argc, char **argv) {
     test_loop_toggle();
     test_reverse_loop_stays_in_bounds();
     test_gate();
+    test_mix_from_audio_thread();
     test_note_on_toggle();
     test_wheel_turn();
     test_one_shot_ignores_release();

@@ -256,7 +256,7 @@ struct engine {
 void engine_init(struct engine *e);
 
 // UI thread. 0 when queued, -1 when the queue is full.
-int engine_send(struct engine *e, const struct event *ev);
+int engine_send(struct engine *e, const struct event *ev); // the UI thread only (see engine_track_mix_now)
 int engine_note_on(struct engine *e, int pad, int vel, const struct sample *s, const struct pad_params *p);
 int engine_note_off(struct engine *e, int pad);
 // The same, `key` semitones from the pad's pitch. A note off with ENGINE_KEY_ANY releases them all.
@@ -268,6 +268,10 @@ int engine_note_on_layers(struct engine *e, int pad, int vel, int key, const str
                           const struct pad_params *p, int track, int level, int pan);
 // The track mixer moved: notes the track is playing follow at once.
 int engine_track_mix(struct engine *e, int track, int level, int pan);
+// The same from the audio thread (the sequencer's hook): applied at once, not through the ring,
+// which has one writer, the UI thread. Two writing it at once lose an event: a note-off, and a
+// Note On pad plays its whole sample; a pad's settings, and the engine keeps the old ones.
+void engine_track_mix_now(struct engine *e, int track, int level, int pan);
 // Where a pad's sound is playing now, in its frames (its newest note), or -1: for a playhead.
 int engine_play_pos(struct engine *e, int pad);
 // A track's EQ (track is 1 + its number): three biquads (b0 b1 b2 a1 a2, a0 = 1), or off.

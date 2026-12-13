@@ -453,6 +453,19 @@ static void note_on(struct engine *e, const struct event *ev, int offset) {
     if (v) v->also_of = ev->pad + 1, v->also_key = ev->key;
 }
 
+static void apply_mix(struct engine *e, int track, int cut, int pan) {
+    if (track <= 0 || track >= ENGINE_TRACKS) return;
+    e->trk_cut[track] = cut, e->trk_pan[track] = pan;
+    for (int i = 0; i < ENGINE_VOICES; i++) {
+        struct voice *v = &e->voice[i];
+        if (v->stage != V_FREE && v->track == track) v->track_cut = cut, v->track_pan = pan;
+    }
+}
+
+void engine_track_mix_now(struct engine *e, int track, int level, int pan) {
+    apply_mix(e, track, level_cut(level), pan);
+}
+
 static void process_events(struct engine *e) {
     unsigned tail = atomic_load_explicit(&e->tail, memory_order_relaxed);
     unsigned head = atomic_load_explicit(&e->head, memory_order_acquire);
@@ -510,14 +523,7 @@ static void process_events(struct engine *e) {
             }
             break;
         case EV_MIX:
-            if (ev->track > 0 && ev->track < ENGINE_TRACKS) e->trk_cut[ev->track] = ev->track_cut, e->trk_pan[ev->track] = ev->track_pan;
-            for (int i = 0; i < ENGINE_VOICES; i++) {
-                struct voice *v = &e->voice[i];
-                if (v->stage != V_FREE && ev->track > 0 && v->track == ev->track) {
-                    v->track_cut = ev->track_cut;
-                    v->track_pan = ev->track_pan;
-                }
-            }
+            apply_mix(e, ev->track, ev->track_cut, ev->track_pan);
             break;
         case EV_SEND:
             if (ev->track > 0 && ev->track < ENGINE_TRACKS)
