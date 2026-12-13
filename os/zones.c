@@ -5,6 +5,8 @@
 //   REGIONS: 1 to 32 equal zones, whose starts can then be moved.
 //   TRANSIENT: a zone at every drum hit, found at once (made for drum breaks): Sensitivity sets
 //        how soft a hit counts; the starts can then be moved, and B2 <Delete> takes one out.
+// Before they go, the pads play the chops (pad 1 the first, on through the banks), and B2
+// <Edit> opens Edit Chops: each chop's start moved, chops put in (B2) or taken out (B1).
 // Then the zones go, in order, to a new empty program or into empty pad banks, one-shot,
 // with a mute group: by default the first one the destination does not use.
 #include "lcd.h"
@@ -26,6 +28,7 @@ void zones_defaults(struct os *s) {
     s->zone_mode = ZONE_PAD;
     s->zone_regions = 8;
     s->zone_sens = 5;
+    s->zone_aud = -1;
 }
 
 static const struct sample *sound(const struct os *s) {
@@ -74,6 +77,11 @@ static int fields(const struct os *s, int *out) {
         out[n++] = Z_MGRP;
         return n;
     }
+    if (s->zone_phase == ZP_EDIT) {
+        out[n++] = Z_ZONE;
+        out[n++] = Z_START;
+        return n;
+    }
     out[n++] = Z_MODE;
     if (s->zone_mode == ZONE_PAD) {
         out[n++] = Z_SENS;
@@ -108,6 +116,7 @@ static int free_mute_group(const struct os *s, int dest) {
 
 static void start_assign(struct os *s) {
     s->zone_phase = ZP_ASSIGN;
+    s->zone_aud = -1;
     s->zone_dest = 0;
     s->zone_mgrp = free_mute_group(s, 0);
     s->cursor_zones = 0;
@@ -136,7 +145,7 @@ static void change(struct os *s, int f, int d) {
         break;
     case Z_ZONE: s->zone_cur = (s->zone_cur + d % s->zone_count + s->zone_count) % s->zone_count; break;
     case Z_START: {
-        int transient = s->zone_mode == ZONE_TRANSIENT; // its first zone starts at the first hit: movable too
+        int transient = s->zone_mode == ZONE_TRANSIENT || s->zone_phase == ZP_EDIT; // the first zone movable too; a ms a click
         if (!sm || (s->zone_cur == 0 && !transient)) break; // the first zone always starts at the start
         int step = transient ? sm->rate / 1000 : sm->frames / 304; // TRANSIENT: a millisecond a click, to set a hit exactly
         if (step < 1) step = 1;
@@ -221,8 +230,62 @@ static int32_t play_position(const struct os *s) {
     return (int32_t)(heard * sm->rate / ENGINE_RATE);
 }
 
+// Chop i played through once, on the voice the sound plays through on.
+static void zone_audition(struct os *s, int i) {
+    const struct sample *sm = sound(s);
+    if (!sm || i < 0 || i >= s->zone_count) return;
+    struct pad_params p;
+    memset(&p, 0, sizeof p);
+    p.start = s->zone_start[i];
+    p.end = i + 1 < s->zone_count ? s->zone_start[i + 1] : sm->frames;
+    p.loop = p.start;
+    p.volume = 100;
+    p.cutoff = 100;
+    p.mono = 1;
+    engine_note_off(s->engine, ZONE_PAD_VOICE);
+    engine_note_on(s->engine, ZONE_PAD_VOICE, 127, sm, &p);
+    s->zone_clock0 = atomic_load(&s->engine->clock);
+    s->zone_aud = i;
+}
+
+// Where the chop being played is, in the sound's frames, or -1 when it has played out.
+static int32_t audition_position(const struct os *s) {
+    const struct sample *sm = sound(s);
+    int i = s->zone_aud;
+    if (!sm || i < 0 || i >= s->zone_count) return -1;
+    long long heard = atomic_load(&s->engine->clock) - s->zone_clock0 - (s->rec.latency > 0 ? s->rec.latency : 424);
+    if (heard < 0) heard = 0;
+    int64_t at = s->zone_start[i] + heard * sm->rate / ENGINE_RATE;
+    int32_t end = i + 1 < s->zone_count ? s->zone_start[i + 1] : sm->frames;
+    return at < end ? (int32_t)at : -1;
+}
+
+// Edit Chops' B2 <Insert>: the selected chop split in two at its middle, the new one selected.
+static int insert_chop(struct os *s) {
+    const struct sample *sm = sound(s);
+    int c = s->zone_cur;
+    if (!sm || s->zone_count >= ZONES_MAX || c < 0 || c >= s->zone_count) return 0;
+    int32_t a = s->zone_start[c], b = c + 1 < s->zone_count ? s->zone_start[c + 1] : sm->frames;
+    if (b - a < 2 * (MIN_ZONE_MS * sm->rate / 1000)) return 0;
+    memmove(&s->zone_start[c + 2], &s->zone_start[c + 1], (size_t)(s->zone_count - c - 1) * sizeof s->zone_start[0]);
+    s->zone_start[c + 1] = a + (b - a) / 2;
+    s->zone_count++;
+    s->zone_cur = c + 1;
+    return 1;
+}
+
+// Edit Chops' B1 <Delete>: the selected chop's start taken out, so it joins the one before.
+static void delete_chop(struct os *s) {
+    int c = s->zone_cur;
+    if (s->zone_count <= 1 || c < 0 || c >= s->zone_count) return;
+    if (c == 0) s->zone_start[1] = s->zone_start[0]; // the first: the second now starts where it did
+    memmove(&s->zone_start[c], &s->zone_start[c + 1], (size_t)(s->zone_count - c - 1) * sizeof s->zone_start[0]);
+    s->zone_count--;
+    if (s->zone_cur >= s->zone_count) s->zone_cur = s->zone_count - 1;
+}
+
 int zones_pad(struct os *s, struct ui *u, int slot) {
-    (void)u, (void)slot; // which pad does not matter: zones go out in order
+    (void)u; // while marking, which pad does not matter: zones go out in order
     if (s->screen != OS_ZONES) return 0;
     const struct sample *sm = sound(s);
     if (s->zone_phase == ZP_WAIT && sm) { // the first hit starts the sound, and the first zone
@@ -252,7 +315,13 @@ int zones_pad(struct os *s, struct ui *u, int slot) {
             s->zone_start[s->zone_count++] = at;
         return 1;
     }
-    if (s->zone_phase == ZP_ASSIGN) return 1; // the prompt is up: pads do nothing
+    if (s->zone_phase == ZP_ASSIGN || s->zone_phase == ZP_EDIT) { // a pad plays its chop: pad 1 the first
+        if (sm && slot >= 0 && slot < s->zone_count) {
+            s->zone_cur = slot;
+            zone_audition(s, slot);
+        }
+        return 1;
+    }
     return 0; // setting up: a pad picks the sound, as anywhere
 }
 
@@ -299,13 +368,16 @@ static void draw_wave(struct ui *u, const struct os *s) {
         for (int y = mid - pad->hi[x] / scale & ~1; y <= mid - pad->lo[x] / scale; y += 2) lcd_dot(u, 8 + x, y, LCD_FG);
 #define XPOS(f) (8 + (int)((int64_t)(f) * OS_WAVE_W / sm->frames) & ~1)
     for (int i = 0; i < s->zone_count; i++) { // zone starts: dashed, the selected one solid
-        int x = XPOS(s->zone_start[i]), solid = s->zone_mode != ZONE_PAD && i == s->zone_cur;
+        int x = XPOS(s->zone_start[i]), solid = (s->zone_mode != ZONE_PAD || s->zone_phase >= ZP_ASSIGN) && i == s->zone_cur;
         for (int y = WAVE_TOP; y < WAVE_TOP + WAVE_H; y += 2)
             if (solid || (y / 2) % 3 != 2) lcd_dot(u, x, y, LCD_FG);
     }
     if (s->zone_phase == ZP_PLAY) { // the play position, as a bar above the waveform
         int x = XPOS(play_position(s));
         for (int y = WAVE_TOP - 6; y < WAVE_TOP; y += 2) lcd_dot(u, x, y, LCD_FG);
+    } else if (s->zone_phase >= ZP_ASSIGN) { // a chop a pad played: a line where it is
+        int32_t head = audition_position(s);
+        if (head >= 0) os_draw_playhead(u, XPOS(head), WAVE_TOP, WAVE_H);
     } else { // a zone, or the pad, played: a line where it is
         int64_t head = os_playhead(s);
         if (head >= 0 && head < sm->frames) os_draw_playhead(u, XPOS(head), WAVE_TOP, WAVE_H);
@@ -328,10 +400,23 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
         if (input_down(in, IN_B1)) s->zone_phase = ZP_SETUP;
     } else if (s->zone_phase == ZP_ASSIGN) {
         if (input_down(in, IN_B1)) { // <Cancel>
+            engine_note_off(s->engine, ZONE_PAD_VOICE);
             s->zone_phase = ZP_SETUP;
             if (s->zone_mode == ZONE_PAD) s->zone_count = 0;
+        } else if (input_down(in, IN_B2) && s->zone_count > 0) { // <Edit>: Edit Chops
+            s->zone_phase = ZP_EDIT;
+            s->cursor_zones = 1; // on Start:
+            if (s->zone_cur >= s->zone_count) s->zone_cur = 0;
         } else if (input_down(in, IN_B3)) {
+            engine_note_off(s->engine, ZONE_PAD_VOICE);
             assign(s, u);
+        }
+    } else if (s->zone_phase == ZP_EDIT) {
+        if (input_down(in, IN_B1)) delete_chop(s); // <Delete>
+        else if (input_down(in, IN_B2) && !insert_chop(s)) os_toast(s, u, s->zone_count >= ZONES_MAX ? "No room for more chops" : "Chop too short to split");
+        else if (input_down(in, IN_B3)) { // <Done>: back to where they go
+            s->zone_phase = ZP_ASSIGN;
+            s->cursor_zones = 0;
         }
     } else { // setting up
         static const struct sample *seen;
@@ -354,17 +439,23 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
     }
     n = fields(s, list);
     if (s->cursor_zones >= n) s->cursor_zones = 0;
-    int editing = s->zone_phase == ZP_SETUP || s->zone_phase == ZP_ASSIGN;
+    int editing = s->zone_phase == ZP_SETUP || s->zone_phase == ZP_ASSIGN || s->zone_phase == ZP_EDIT;
     if (editing) {
         s->cursor_zones = os_cursor_step(s, in, s->cursor_zones, n);
         int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+        if (s->zone_phase == ZP_EDIT && in->shift && list[s->cursor_zones] == Z_START) d *= 10; // SHIFT: 10 ms a click
         if (d && (sm || s->zone_phase == ZP_ASSIGN)) change(s, list[s->cursor_zones], d);
     }
 
     char line[LCD_COLS + 8];
     if (s->zone_phase == ZP_ASSIGN) {
         lcd_text(u, 0, KEY_ROW, "<Cancel>");
+        lcd_text(u, 10, KEY_ROW, "<Edit>");
         lcd_text(u, 19, KEY_ROW, "<Do It>");
+    } else if (s->zone_phase == ZP_EDIT) {
+        lcd_text(u, 0, KEY_ROW, "<Delete>");
+        lcd_text(u, 9, KEY_ROW, "<Insert>");
+        lcd_text(u, 20, KEY_ROW, "<Done>");
     } else if (s->zone_phase == ZP_PLAY) {
         lcd_text(u, 0, KEY_ROW, "<Stop>");
     } else if (s->zone_phase == ZP_WAIT) {
@@ -373,7 +464,7 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
         if (s->zone_mode == ZONE_TRANSIENT) lcd_text(u, 9, KEY_ROW, "<Delete>");
         lcd_text(u, 19, KEY_ROW, "<Do It>");
     }
-    lcd_rule(u, TITLE_ROW, "Zone Assign");
+    lcd_rule(u, TITLE_ROW, s->zone_phase == ZP_EDIT ? "Edit Chops" : "Zone Assign");
     snprintf(line, sizeof line, "Pad:%c%02d %.17s", 'A' + s->selected / 16, s->selected % 16 + 1,
              sm ? s->pads[s->selected].name : "(empty)");
     lcd_text(u, 0, 3, line);
@@ -394,5 +485,10 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
         lcd_inverse(u, 0, 6, " sound; pads mark zones   ");
     }
     if (s->zone_phase == ZP_PLAY) ui_wake(u, 30);
+    if (s->zone_phase == ZP_ASSIGN && s->zone_count) lcd_text(u, 0, 13, "Pads play the chops"); // under Mute Grp:
+    if (s->zone_phase == ZP_EDIT) {
+        lcd_text(u, 0, 12, "Pads play and pick a chop");
+        lcd_text(u, 0, 13, "SHIFT+wheel: 10 ms a click");
+    }
     lcd_rule(u, BOTTOM_ROW, 0);
 }

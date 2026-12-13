@@ -5428,6 +5428,32 @@ static void test_zones(const char *shot_dir) {
     for (int i = 0; i < 200; i++) render(128);
     frame(&idle);
     CHECK(os.zone_phase == ZP_ASSIGN);
+    // Before assigning, the pads play the chops: pad 2 the second.
+    int32_t second = os.zone_start[1];
+    in = blank();
+    in.pad_hit[1] = 100, in.pad_down[1] = 1;
+    frame(&in);
+    CHECK(os.zone_phase == ZP_ASSIGN && voice_on(-4) && os.zone_cur == 1 && os.zone_aud == 1 && !os.pads[1].s);
+    in = blank();
+    in.pad_hit[9] = 100, in.pad_down[9] = 1; // past the last chop: nothing
+    frame(&in);
+    CHECK(os.zone_cur == 1 && os.zone_phase == ZP_ASSIGN);
+    // B2 <Edit>: Edit Chops. Insert splits the selected chop; its start moves; Delete takes it out.
+    tap(IN_B2);
+    CHECK(os.zone_phase == ZP_EDIT && os.cursor_zones == 1);
+    tap(IN_B2);
+    CHECK(os.zone_count == 3 && os.zone_cur == 2 && os.zone_start[1] == second && os.zone_start[2] > second);
+    int32_t mid = os.zone_start[2];
+    in = blank();
+    in.encoder = 1;
+    frame(&in);
+    CHECK(os.zone_start[2] > mid);
+    frame(&idle);
+    if (shot_dir) write_shot(shot_dir, "zones_edit");
+    tap(IN_B1);
+    CHECK(os.zone_count == 2 && os.zone_start[1] == second && os.zone_cur == 1);
+    tap(IN_B3); // <Done>
+    CHECK(os.zone_phase == ZP_ASSIGN);
     tap(IN_B3); // a new program
     CHECK(os.program == 1 && os.seq.sequence[0].track[0].kit == 1 && os.pads[0].s && os.pads[1].s && !os.pads[2].s);
     CHECK(os.pads[1].p.start > 19500 && os.pads[0].p.end == os.pads[1].p.start && os.pads[1].p.gate == 0);
