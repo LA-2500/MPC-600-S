@@ -18,7 +18,7 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.2D"
+#define OS_NUMBER "2.2E"
 #define OS_VERSION "LA Version " OS_NUMBER " (12/13/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
@@ -35,7 +35,7 @@ enum { DISK_PROJECT, DISK_PROGRAM, DISK_SAMPLE, DISK_SETTINGS, DISK_AUTOLOAD, DI
                                                        // an MPC .ALL/.SEQ, an MPC .PGM, an MPC .PRJ
        DISK_SEQUENCE, DISK_SONG,
        DISK_MIX_SEQ, DISK_MIX_SONG, DISK_TYPES }; // the last four: EXPORT's; the mixdowns write only the stereo mix
-#define DISK_FILES_MAX 200
+#define DISK_FILES_MAX 2048 // entries in one LOAD folder (a big sample folder: hundreds)
 enum { BUTTON_RED, BUTTON_WHITE, BUTTON_PINK, BUTTON_OFF, BUTTON_LIGHTS };
 // Knob Mode (Additional Settings): how K1-K3 and the slider take over a value.
 enum { KNOB_CATCH, KNOB_JUMP, KNOB_SCALE, KNOB_MODES };
@@ -690,6 +690,7 @@ void disk_frame(struct os *s, struct ui *u, const struct input *in);
 // The file highlighted in LOAD's list: its DISK_ type, or -1 (a folder, or not on the list). key: what
 // it is, to tell when it changes ("" not on the list). path, if given: where it is.
 int disk_highlighted(const struct os *s, char *key, size_t kn, char *path, size_t pn);
+int disk_load_file(struct os *s, const char *dir, const char *name); // Sample Select: any file, as LOAD loads it
 struct snd_info;
 void disk_snd_to_pad(struct pad_params *p, const struct sample *x, const struct snd_info *in);
 void os_load_preview_done(struct os *s); // the highlighted file is being loaded: its preview ends

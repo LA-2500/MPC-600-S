@@ -616,8 +616,9 @@ static const struct {
      "MIXDOWN SEQ, MIXDOWN SONG: the stereo mix alone, one WAV.\f"
      "Shift+SAMPLE SELECT opens this on SAVE SAMPLE."},
     {OS_BROWSER, -1, "Sample Select",
-     "Every file is listed; WAV and Akai SND files load. Wheel moves, ENTER or B3 loads onto "
-     "the selected pad, B1 goes up a "
+     "Every file is listed. WAV and Akai SND files load onto the selected pad; any other file "
+     "(XPM, PGM, project, sequence, MIDI...) opens LOAD and loads as there. Wheel moves, "
+     "ENTER or B3 loads, B1 goes up a "
      "folder, B2 preview on or off.\n"
      "Shift+B1 makes this folder the one it opens in."},
 };

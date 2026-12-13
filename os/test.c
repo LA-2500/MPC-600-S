@@ -801,6 +801,53 @@ static void test_screen(const char *shot_dir) {
     }
 }
 
+// Sample Select loads any file, not only sounds: the rest go to LOAD (ALL FILES) on that file,
+// loaded as LOAD loads it, its questions first (a user on 2.2D: "can't see the xpm").
+static void test_browser_any_file(void) {
+    system("rm -rf build/os/sstest");
+    mkdir("build/os/sstest", 0755);
+    mkdir("build/os/sstest/MPC600S", 0755);
+    mkdir("build/os/sstest/Kits", 0755);
+    FILE *f = fopen("build/os/sstest/Kits/Groove.sq6", "wb");
+    if (f) fputs("x", f), fclose(f);
+    f = fopen("build/os/sstest/Kits/Zz.txt", "wb"); // not a file the MPC reads
+    if (f) fputs("notes", f), fclose(f);
+    for (int i = 0; i < 700; i++) { // a big sample folder: nothing in it is left out
+        char w[64];
+        snprintf(w, sizeof w, "build/os/sstest/Kits/s%03d.wav", i);
+        f = fopen(w, "wb");
+        if (f) fputs("x", f), fclose(f);
+    }
+    engine_init(&e);
+    os_init(&os, &e);
+    os.screen = OS_SAMPLE;
+    os.data_dir = "build/os/sstest/MPC600S";
+    os.browser_root = "build/os/sstest";
+    snprintf(os.browser_dir, sizeof os.browser_dir, "build/os/sstest/Kits");
+    tap(IN_SAMPLE_SELECT);
+    CHECK(os.screen == OS_BROWSER);
+    int at = -1;
+    for (int i = 0; i < os.browser.count; i++)
+        if (!strcmp(os.browser.entries[i].name, "Groove.sq6")) at = i;
+    CHECK(at >= 0 && os.browser.count == 1 + 702);
+    os.browser.cursor = at;
+    tap(IN_B3);
+    CHECK(os.screen == OS_DISK && os.disk_mode == DISK_LOAD && os.disk_page == 1 && !os.disk_typed);
+    CHECK(os.disk_type == DISK_SEQFILE && os.disk_file == file_at("Groove.sq6"));
+    CHECK(os.disk_pending == 'L' || os.disk_ask);
+    CHECK(os.disk_nfiles == 1 + 702 && file_at("s699.wav") == os.disk_nfiles - 1); // all of it, in order (.. first, capitals before small)
+    struct input in = blank();
+    frame(&in); // the load itself (not a real .sq6: it fails, said so)
+    os.disk_ask = 0, os.screen = OS_SAMPLE;
+    tap(IN_SAMPLE_SELECT);
+    for (int i = 0; i < os.browser.count; i++)
+        if (!strcmp(os.browser.entries[i].name, "Zz.txt")) os.browser.cursor = i;
+    tap(IN_B3);
+    CHECK(os.screen == OS_DISK && os.disk_ask == 'U'); // said so
+    os.data_dir = 0, os.browser_root = 0, os.browser_dir[0] = 0, os.disk_ask = 0;
+    system("rm -rf build/os/sstest");
+}
+
 static void test_browser(const char *shot_dir) {
     const char *root = "build/os/fbtest";
     system("rm -rf build/os/fbtest");
@@ -12058,6 +12105,7 @@ int main(int argc, char **argv) {
     test_title(argc > 1 ? argv[1] : 0);
     test_screen(argc > 1 ? argv[1] : 0);
     test_browser(argc > 1 ? argv[1] : 0);
+    test_browser_any_file();
     test_usbmode(argc > 1 ? argv[1] : 0);
     test_arpedit_midi();
     test_no_pad_lights();

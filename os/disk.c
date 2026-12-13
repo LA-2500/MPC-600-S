@@ -1400,19 +1400,27 @@ static int file_type(const struct os *s, const char *dir, const char *name, cons
 }
 
 // Folders first, then items; each A to Z.
+struct sort_item { char name[sizeof ((struct os *)0)->disk_files[0]]; unsigned char dir; signed char type; };
+
+static int sort_order(const void *a, const void *b) {
+    const struct sort_item *x = a, *y = b;
+    if (x->dir != y->dir) return y->dir - x->dir;
+    return strcmp(x->name, y->name);
+}
+
 static void sort_list(struct os *s, int top) {
-    for (int i = top + 1; i < s->disk_nfiles; i++)
-        for (int j = i; j > top; j--) {
-            int a = s->disk_isdir[j - 1], b = s->disk_isdir[j];
-            if (a > b || (a == b && strcmp(s->disk_files[j - 1], s->disk_files[j]) <= 0)) break;
-            char tmp[sizeof s->disk_files[0]];
-            memcpy(tmp, s->disk_files[j], sizeof tmp);
-            memcpy(s->disk_files[j], s->disk_files[j - 1], sizeof tmp);
-            memcpy(s->disk_files[j - 1], tmp, sizeof tmp);
-            s->disk_isdir[j - 1] = (unsigned char)b, s->disk_isdir[j] = (unsigned char)a;
-            signed char ft = s->disk_ftype[j];
-            s->disk_ftype[j] = s->disk_ftype[j - 1], s->disk_ftype[j - 1] = ft;
-        }
+    static struct sort_item t[DISK_FILES_MAX]; // a big folder sorts fast (thousands of names)
+    int n = s->disk_nfiles - top;
+    if (n < 2) return;
+    for (int i = 0; i < n; i++) {
+        memcpy(t[i].name, s->disk_files[top + i], sizeof t[i].name);
+        t[i].dir = s->disk_isdir[top + i], t[i].type = s->disk_ftype[top + i];
+    }
+    qsort(t, (size_t)n, sizeof t[0], sort_order);
+    for (int i = 0; i < n; i++) {
+        memcpy(s->disk_files[top + i], t[i].name, sizeof t[i].name);
+        s->disk_isdir[top + i] = t[i].dir, s->disk_ftype[top + i] = t[i].type;
+    }
 }
 
 // Everything in the folder, named in full: ".." (not at the top of the card), the folders, then
@@ -2153,6 +2161,28 @@ static void load_entry(struct os *s, int type) {
     s->disk_type = type;
     s->disk_which = is_prog(type) ? s->program : is_seqtype(type) ? s->seq.current : clampi(s->disk_which, 0, ARP_USER - 1);
     load_item(s);
+}
+
+// Sample Select's <Load> on a file that is not a sound: LOAD (ALL FILES) opens on its folder with
+// the bar on it, and the load starts as LOAD's would, its questions first. -1 when it is not there.
+int disk_load_file(struct os *s, const char *dir, const char *name) {
+    if (!s->data_dir) return -1;
+    disk_open(s, DISK_LOAD, s->disk_type);
+    s->disk_typed = 0, s->disk_page = 1, s->disk_cursor = DF_MODE;
+    snprintf(s->disk_at, sizeof s->disk_at, "%s", dir);
+    snprintf(s->disk_load_at, sizeof s->disk_load_at, "%s", dir);
+    s->disk_file = 0;
+    list_files(s);
+    int at = -1;
+    for (int i = 0; i < s->disk_nfiles && at < 0; i++)
+        if (s->disk_isdir[i] != 2 && strcmp(s->disk_files[i], name) == 0) at = i;
+    if (at < 0) return -1;
+    s->disk_file = at;
+    disk_keep_bar(s);
+    if (s->disk_isdir[at] == 1 && s->disk_ftype[at] != DISK_XLPRJ) return -1; // a plain folder
+    if (s->disk_ftype[at] < 0) s->disk_ask = 'U'; // not a file the MPC reads: said so
+    else load_entry(s, s->disk_ftype[at]);
+    return 0;
 }
 
 int disk_highlighted(const struct os *s, char *key, size_t kn, char *path, size_t pn) {

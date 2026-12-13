@@ -2544,8 +2544,11 @@ static int ends_in(const char *name, const char *ext) { // any case
 
 static void browser_load(struct os *s, const struct ui *u, const char *path, const char *file) {
     int snd = ends_in(file, ".snd");
-    if (!snd && !ends_in(file, ".wav")) { // the browser lists every file; only sounds load
-        toast(s, u, "Not a WAV or SND");
+    if (!snd && !ends_in(file, ".wav")) { // any other file: loaded as LOAD loads it, on the LOAD page
+        if (disk_load_file(s, s->browser.cwd, file) != 0) {
+            s->screen = OS_BROWSER;
+            toast(s, u, s->data_dir ? "Could not open that file" : "No card folder");
+        }
         return;
     }
     struct sample *n = snd ? snd_load(path, NULL) : wav_load(path);
