@@ -1319,6 +1319,7 @@ int disk_naming(const struct os *s) {
 }
 
 static int clear_ok(int t) { // a load that adds to what is in memory: Clear all can come first
+    if (t == DISK_XPM) return 0; // an .xpm kit only fills the program it goes into: never Clear all
     return t == DISK_PROJECT || is_prog(t) || is_sound(t) || is_seqtype(t) || t == DISK_MPCPRJ || t == DISK_XLPRJ;
 }
 

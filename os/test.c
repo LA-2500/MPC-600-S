@@ -7795,12 +7795,9 @@ static void test_xpm(const char *shot_dir) {
         CHECK(os.programs[5].pads[2].s && !os.lp_kit && !os.lp_s && !os.lp_at && os.lp_loaded); // the pads: the program's
         now.now_ms += 1000, k = blank(), os_frame(&now, &k, &os);
         CHECK(!os.lp_kit && !os.lp_s && os.disk_page == 1); // loaded: not played over again
-        // Clear all YES: asked first; <No Clear> loads it as a program, nothing else cleared.
+        // Clear all YES: an .xpm never asks it; straight to which program, nothing else cleared.
         os.disk_clear = 1, os.disk_file = file_at("My Kit.xpm");
         k = blank(), k.down = k.held = 1u << IN_B3, os_frame(&now, &k, &os);
-        CHECK(os.disk_ask == 'C');
-        if (shot_dir) write_shot(shot_dir, "disk_load_no_clear");
-        k = blank(), k.down = k.held = 1u << IN_B2, os_frame(&now, &k, &os); // <No Clear>
         CHECK(os.disk_ask == 'P');
         os.disk_which = 6;
         k = blank(), k.down = k.held = 1u << IN_B3, os_frame(&now, &k, &os); // <Yes>
