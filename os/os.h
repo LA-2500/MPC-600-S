@@ -98,7 +98,7 @@ struct midi_settings {
     int foot_pol;        // FPOL_*
 };
 enum { ZONE_PAD, ZONE_REGIONS, ZONE_TRANSIENT, ZONE_MODES };
-enum { ZP_SETUP, ZP_WAIT, ZP_PLAY, ZP_ASSIGN, ZP_EDIT }; // ZP_EDIT: the chops' starts moved, chops put in or taken out, before assigning
+enum { ZP_SETUP, ZP_WAIT, ZP_PLAY, ZP_ASSIGN, ZP_EDIT }; // ZP_EDIT: the zones' starts moved, zones put in or taken out, before assigning
 #define ZONES_MAX 128
 #define OS_UNDO_STEPS 2
 struct snapshot;
@@ -392,7 +392,7 @@ struct os {
     int32_t zone_start[ZONES_MAX];          // where each zone starts; each ends where the next starts
     int zone_count, zone_cur, cursor_zones, zone_return;
     long long zone_clock0;                  // the engine clock when the sound started playing through
-    int zone_aud;                           // the chop a pad is playing on the prompt or Edit Chops, or -1
+    int zone_aud;                           // the zone a pad is playing on the prompt or Edit Zones, or -1
     int zone_dest, zone_mgrp;               // the assign prompt: 0 a new program, else 1 + an empty bank; mute group
     struct snapshot *undo[OS_UNDO_STEPS], *redo[OS_UNDO_STEPS]; // oldest first
     int nundo, nredo;

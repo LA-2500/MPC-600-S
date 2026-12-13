@@ -5428,7 +5428,7 @@ static void test_zones(const char *shot_dir) {
     for (int i = 0; i < 200; i++) render(128);
     frame(&idle);
     CHECK(os.zone_phase == ZP_ASSIGN);
-    // Before assigning, the pads play the chops: pad 2 the second.
+    // Before assigning, the pads play the zones: pad 2 the second.
     int32_t second = os.zone_start[1];
     in = blank();
     in.pad_hit[1] = 100, in.pad_down[1] = 1;
@@ -5438,7 +5438,7 @@ static void test_zones(const char *shot_dir) {
     in.pad_hit[9] = 100, in.pad_down[9] = 1; // past the last chop: nothing
     frame(&in);
     CHECK(os.zone_cur == 1 && os.zone_phase == ZP_ASSIGN);
-    // B2 <Edit>: Edit Chops. Insert splits the selected chop; its start moves; Delete takes it out.
+    // B2 <Edit>: Edit Zones. Insert splits the selected zone; its start moves; Delete takes it out.
     tap(IN_B2);
     CHECK(os.zone_phase == ZP_EDIT && os.cursor_zones == 1);
     tap(IN_B2);
