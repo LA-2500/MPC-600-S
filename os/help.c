@@ -80,6 +80,7 @@ static const struct {
      "One sound across the 16 pads: by Velocity (soft to hard) or Tune (a scale of pitches).\n"
      "Press a pad to pick the sound (Velocity) or the root (Tune).\f"
      "LEVELS cycles Velocity, Tune, then off.\n"
+     "On a MIDI track the levels go out over MIDI too.\n"
      "Tip: in Tune, PAD BANK reaches further up and down the scale."},
     {OS_MIXER, -1, "Track Mixer",
      "Sixteen tracks a bank. Pick a track: a pad (its strip in this bank), or - and + (the "

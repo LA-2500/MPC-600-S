@@ -1384,18 +1384,23 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
         if (s->levels_type == LEVELS_TUNE) s->levels_root = slot;
         else s->levels_pad = slot, s->levels_pad_set = 1;
     }
-    if (s->levels_on && type != TRACK_MIDI) {
+    if (s->levels_on) {
         note = s->levels_pad;
         if (s->levels_type == LEVELS_TUNE) tune = slot - s->levels_root < -64 ? -64 : slot - s->levels_root > 63 ? 63 : slot - s->levels_root;
         else vel = (i + 1) * 8 - 1; // pad 1 the softest, pad 16 the hardest
+        if (type == TRACK_MIDI) { // a MIDI track: the levels pad's note, Tune moving it a semitone a pad
+            note = seq_pad_note(note) + tune;
+            note = note < 0 ? 0 : note > 127 ? 127 : note;
+            tune = 0;
+        }
     }
     if (in->held & (1u << IN_ERASE)) { // erases this pad's notes as the sequence plays past them
         if (!s->erase_used) os_undo_save(s, "Erase"); // once for each hold of ERASE
         // Added to those already held: every pad held with ERASE erases. With 16 Levels the pads
         // share one note: each erases only its own level (its tune, or its velocity).
         int et = SEQ_ANY, ev = SEQ_ANY;
-        if (s->levels_on && type != TRACK_MIDI) {
-            if (s->levels_type == LEVELS_TUNE) et = tune;
+        if (s->levels_on) { // (a MIDI track's Tune levels are notes of their own)
+            if (s->levels_type == LEVELS_TUNE) et = type == TRACK_MIDI ? SEQ_ANY : tune;
             else ev = vel;
         }
         seq_set_erase_level(&s->seq, note, et, ev);
@@ -1432,7 +1437,7 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
     int record = !stepped; // (SAMPLE + pad, which only selects, has returned above)
     seq_wait_start(&s->seq); // waiting for a key: this hit starts the recording
     if (!s->midi.local && type != TRACK_MIDI && !s->seq.repeat) { // Local Mode off: MIDI out, no sound here
-        int ch = channel > 0 ? channel : s->midi.base, out = s->levels_on || os_plays_s600(s) ? 60 + tune : seq_pad_note(note);
+        int ch = channel > 0 ? channel : s->midi.base, out = os_plays_s600(s) ? 60 + tune : seq_pad_note(note) + tune; // 16 Levels: Tune moves the pad's note
         out = out < 0 ? 0 : out > 127 ? 127 : out;
         select_pad(s, note);
         seq_live_midi(&s->seq, ch, out, vel);

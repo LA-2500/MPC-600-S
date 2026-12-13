@@ -4649,6 +4649,26 @@ static void test_live_looper(const char *shot_dir) {
     CHECK(k->count == notes);
     os.seq.repeat = 0, os.midi.local = 1, os.seq.sequence[0].track[0].type = TRACK_DRUM, os.seq.sequence[0].track[0].channel = 0;
 
+    // 16 Levels on a MIDI track goes out: the levels pad's note, Tune a semitone a pad from the
+    // root, Velocity a level a pad.
+    seq_stop(&os.seq, 1);
+    os.screen = OS_MAIN, os.bank = 0;
+    os.seq.sequence[0].track[0].type = TRACK_MIDI, os.seq.sequence[0].track[0].channel = 1;
+    os.levels_on = 1, os.levels_type = LEVELS_TUNE, os.levels_pad = 2, os.levels_root = 4;
+    for (int lv = 0; lv < 2; lv++) {
+        struct input hit = blank();
+        hit.pad_hit[9] = 100, hit.pad_down[9] = 1;
+        frame(&hit);
+        int want = lv == 0 ? seq_pad_note(2) + 5 : seq_pad_note(2);
+        CHECK(os.live_midi[9] == (1 << 8 | want));
+        hit = blank();
+        hit.pad_release[9] = 1;
+        frame(&hit);
+        CHECK(os.live_midi[9] < 0);
+        os.levels_type = LEVELS_VELOCITY;
+    }
+    os.levels_on = 0, os.seq.sequence[0].track[0].type = TRACK_DRUM, os.seq.sequence[0].track[0].channel = 0;
+
     // How long a take takes to become a sound: 10 s of stereo at 26.04 kHz, 12 bits, +12.
     struct recorder r;
     memset(&r, 0, sizeof r);
