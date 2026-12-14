@@ -1400,12 +1400,12 @@ void inserts_save_line(const struct os *s, char *b, size_t n) {
 
 void inserts_load_line(struct os *s, const char *line) {
     for (int i = 0; i < FX_INSERTS; i++) atomic_store(&s->ins.track[i], 0), atomic_store(&s->ins.type[i], FX_OFF);
-    int i = 0, used = 0;
+    int i = 0;
     const char *p = line;
     while (p && *p && i < FX_INSERTS) {
         int t, pos, type, a, b2, c;
         if (sscanf(p, "%d,%d,%d,%d,%d,%d", &t, &pos, &type, &a, &b2, &c) == 6 && ((t > 0 && t <= SEQ_TRACKS) || (t >= ENGINE_INS_PAD && t < ENGINE_INS_PAD + ENGINE_PADS)) && type > FX_OFF &&
-            type < FX_COUNT && used + fx_insert_weight(type) <= FX_INSERT_SLOTS) {
+            type < FX_COUNT) { // no slot budget here: the Effects page fills all eight rows, CPU the limit
             atomic_store(&s->ins.track[i], t), atomic_store(&s->ins.pos[i], clampi_ins(pos, 0, FX_INSERTS - 1));
             s->ins_by_pad = t >= ENGINE_INS_PAD; // the rows say which
             atomic_store(&s->ins.type[i], type);
@@ -1420,7 +1420,7 @@ void inserts_load_line(struct os *s, const char *line) {
             }
             for (int k = 0; k < FX_PARAMS; k++)
                 atomic_store(&s->ins.p[i][k], k < nq && k < fx_param_count(type) ? fx_param_clamp(type, k, q[k]) : fx_param_default(type, k));
-            used += fx_insert_weight(type), i++;
+            i++;
         }
         p = strchr(p, ';');
         if (p) p++;

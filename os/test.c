@@ -3861,6 +3861,7 @@ static void test_pitch_mpc60(void) {
         for (int i = 20; i < 250; i++) stored &= fabsf(out[i * 2] - sm->data[(int)(i * step)] * g) < 1e-4f;
         CHECK(stored);
         engine_kill_all(&e);
+        for (int i = 0; i < 4; i++) engine_render(&e, out, 256); // the kill taken and the voice gone before the free
         sample_free(sm);
     }
 }
@@ -9040,6 +9041,22 @@ static void test_fx_modes(const char *shot_dir) {
         CHECK(inserts_used(&os) == 0);
         inserts_load_line(&os, line);
         CHECK(atomic_load(&os.ins.type[0]) == FX_DS1 && atomic_load(&os.ins.track[0]) == 1 && atomic_load(&os.ins.p[0][0]) == 127);
+        { // All eight rows full (the Effects page has no slot budget): ASR-10 effects, KLON, VINYL SIM
+          // and 3-BAND EQ last. All eight come back (2.2J: the load kept 8 slots' worth, the rest lost).
+            static const int ty[FX_INSERTS] = {FX_A_HALL, FX_A_HALL, FX_A_HALL, FX_A_HALL, FX_A_HALL, FX_KLON, FX_VINYL, FX_EQ3};
+            char big[1600];
+            for (int i = 0; i < FX_INSERTS; i++) {
+                atomic_store(&os.ins.track[i], 1 + i / 4), atomic_store(&os.ins.pos[i], i % 4), atomic_store(&os.ins.type[i], ty[i]);
+                for (int k = 0; k < FX_PARAMS; k++) atomic_store(&os.ins.p[i][k], fx_param_default(ty[i], k));
+            }
+            inserts_save_line(&os, big, sizeof big);
+            inserts_load_line(&os, "");
+            inserts_load_line(&os, big);
+            int all = 1;
+            for (int i = 0; i < FX_INSERTS; i++) all &= atomic_load(&os.ins.type[i]) == ty[i] && atomic_load(&os.ins.track[i]) == 1 + i / 4;
+            CHECK(all);
+            inserts_load_line(&os, line);
+        }
         tap(IN_B2);
         sample_free(tone);
     }
@@ -9305,6 +9322,7 @@ static void test_fx_modes(const char *shot_dir) {
         frame(&in);
         CHECK(atomic_load(&os.rack.on) == 0);
         engine_kill_all(&e);
+        render(128); // the kill taken before the free
         sample_free(tone);
         os.knob_mode = was_knob;
         os.screen = OS_MIXER;

@@ -1173,21 +1173,24 @@ static int render(struct os *s, int song, int which, int track, int mono, const 
     }
     if (song >= 0) seq_song_play(q, song, 0);
     else q->current = which, seq_play(q, 1);
+    // In the blocks the live output plays (128 frames): a note's end comes at the start of the block
+    // it falls in, so bigger blocks here would cut zones short by up to a block, a gap before the next.
+    enum { BLK = 128 };
     long tail = 0, limit = 44100L * 60 * 20; // twenty minutes at most
-    float block[2048];
+    float block[BLK * 2];
     while (tail < 44100 * 2 && n < limit) {
-        engine_render(e, block, 1024);
-        if (track < 0 && m->vfx) master_process(m, block, 1024);
-        if (n + 1024 > cap) {
+        engine_render(e, block, BLK);
+        if (track < 0 && m->vfx) master_process(m, block, BLK);
+        if (n + BLK > cap) {
             long nc = cap ? cap * 2 : 44100 * 30;
             float *g = realloc(out, (size_t)nc * 2 * sizeof(float));
             if (!g) goto done;
             out = g, cap = nc;
         }
         memcpy(out + n * 2, block, sizeof block);
-        n += 1024;
+        n += BLK;
         if (j) atomic_store_explicit(&j->frames, n, memory_order_relaxed);
-        if (q->mode == SEQ_STOPPED) tail += 1024;
+        if (q->mode == SEQ_STOPPED) tail += BLK;
     }
     struct sample *w = sample_new((int32_t)n, mono ? 1 : 2, 44100);
     if (!w) goto done;
