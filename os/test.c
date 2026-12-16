@@ -11054,10 +11054,11 @@ static void test_disk(const char *shot_dir) {
 }
 
 static void test_swing_tables(void) {
-    // The MPC500/2000 manual's table (Open500 supplement, page 13): the swung step's delay in ticks.
+    // The swung step's delay in ticks. MPC3000: measured on its OS 3.12. MPC2000: the MPC500/2000
+    // manual's table (Open500 supplement, page 13).
     static const int sw[7] = {50, 54, 58, 62, 66, 71, 75};
     static const int m3000_16[7] = {0, 2, 4, 6, 8, 10, 12}, m2000_16[7] = {0, 1, 3, 5, 7, 10, 12};
-    static const int m3000_8[7] = {0, 4, 8, 12, 16, 20, 24}, m2000_8[7] = {0, 3, 7, 11, 15, 20, 24};
+    static const int m3000_8[7] = {0, 4, 8, 12, 15, 20, 24}, m2000_8[7] = {0, 3, 7, 11, 15, 20, 24};
     static const int m3000_32[7] = {0, 1, 2, 3, 4, 5, 6};
     struct seq q;
     memset(&q, 0, sizeof q);
@@ -11087,10 +11088,28 @@ static void test_swing_tables(void) {
         ok &= seq_swing_ticks(&q, 24) - 24 == d && seq_swing_ticks(&q, 48) - 48 == 2 * d && seq_swing_ticks(&q, 12) - 12 == (d + 1) / 2;
     }
     CHECK(ok);
-    q.swing = 57; // where the MPC60 and the MPC 3000 formula part: 3 ticks against 4
-    CHECK(seq_swing_ticks(&q, 24) - 24 == 3);
+    q.swing = 64; // the one setting where the MPC60 and the MPC 3000 part at 1/16: 6 ticks against 7
+    CHECK(seq_swing_ticks(&q, 24) - 24 == 6);
     q.res = SEQ_RES_MPC3000;
-    CHECK(seq_swing_ticks(&q, 24) - 24 == 4);
+    ok = 1;
+    for (int sw3 = 50; sw3 <= 75; sw3++) { // else the same, all the way
+        q.swing = sw3;
+        ok &= seq_swing_ticks(&q, 24) - 24 == (sw3 == 64 ? 7 : m60_16[sw3 - 50]);
+    }
+    CHECK(ok);
+    // The MPC 3000's correction, as measured: to the step nearest where the swing puts it, a tie earlier.
+    q.tc = TC_16, q.swing = 66;
+    CHECK(seq_correct(&q, 16, 0) == 0 && seq_correct(&q, 17, 0) == 32 && seq_correct(&q, 40, 0) == 32 && seq_correct(&q, 41, 0) == 48);
+    q.swing = 50;
+    CHECK(seq_correct(&q, 12, 0) == 0 && seq_correct(&q, 13, 0) == 24);
+    ok = 1;
+    for (int sw3 = 50; sw3 <= 75; sw3++) // a corrected note stays where it is when corrected again
+        for (int at = 0; at < 384; at++) {
+            q.swing = sw3;
+            uint32_t once = seq_correct(&q, (uint32_t)at, 0);
+            ok &= seq_correct(&q, once, 0) == once;
+        }
+    CHECK(ok);
 }
 
 static void test_export_progress(const char *shot_dir) {

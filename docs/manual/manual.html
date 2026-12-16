@@ -70,7 +70,7 @@
   <div class="line">MIDI PRODUCTION CENTER</div>
   <div class="rule"></div>
   <div class="model">MPC 600 S</div>
-  <div class="ver">LA Version 2.2J &middot; for the Akai MPC Sample</div>
+  <div class="ver">LA Version 2.2K &middot; for the Akai MPC Sample</div>
   <div class="book">Operator&rsquo;s Manual</div>
   <div class="by">Copyright 1987&ndash;2027</div>
 </section>
@@ -106,7 +106,7 @@
 <p>It runs from the SD card. Nothing is flashed to the MPC Sample, and the original Akai software is left untouched: remove the card and the MPC Sample starts as it came.</p>
 
 <h2>Installing and Starting</h2>
-<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.2J.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
+<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.2K.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
 <ol>
   <li>Unzip it. Copy the <span class="lcd">autorun</span> folder inside to the top level of an SD card (FAT32 or exFAT), its name and files unchanged.</li>
   <li>With the MPC Sample off, put the card in and turn it on. The MPC Sample starts as usual; a few seconds later the MPC 600 S takes over the screen. The title screen shows the version, then the main sequence page.</li>
@@ -361,20 +361,20 @@
 <p>The sequencer counts 96 ticks per quarter note (96 PPQN). A 1/16 note is 24 ticks, an 1/8 is 48, a 1/32 is 12. At 90 BPM one tick lasts about 6.9 milliseconds.</p>
 <p>The MPC 600 S has four swing timings, because the way a Swing % becomes a delay differs from machine to machine, and the difference is audible. <strong>Sequencer Res</strong> on Additional Settings (Chapter 16) chooses which: <strong>MPC 3000</strong>, <strong>MPC60</strong>, <strong>MPC 2000</strong> or <strong>SP12</strong>.</p>
 
-<h3>MPC 3000: Fixed Steps</h3>
-<p>The MPC 3000 setting moves in fixed steps: the swung 1/32 note moves a whole number of ticks, from 0 to 6, and the delay doubles for each larger note value.</p>
-<p class="lcd" style="padding:6px">1/32 delay = (Swing &minus; 50) &times; 12 &divide; 50, rounded to the nearest whole tick (0 to 6)<br>1/16 delay = 2 &times; the 1/32 delay &nbsp;&nbsp; 1/8 delay = 4 &times; the 1/32 delay</p>
-<p>So at 1/16 every setting lands on an even number of ticks, and 66% gives exactly 8 ticks: a perfect 2:1 triplet. Settings in between snap to the nearest step: 52% is still straight at 1/16, for example.</p>
+<h3>MPC 3000: To the Nearest Tick</h3>
+<p>The MPC 3000 setting works out the delay for the grid in use and rounds it to the nearest tick, as measured on the MPC3000&rsquo;s own operating system (3.12) at every setting from 50 to 75.</p>
+<p class="lcd" style="padding:6px">delay = (Swing &minus; 50) &times; grid &divide; 50, rounded to the nearest tick (grid: 12, 24 or 48 ticks)</p>
+<p>At 1/16, 66% gives 8 ticks: a perfect 2:1 triplet. Timing Correct also chooses the step as the MPC3000 does: a note goes to the step nearest to where the swing <em>puts</em> it, and a note exactly between two steps goes to the earlier one. At 1/16 and 66%, a note on tick 16 goes to 0 and one on tick 17 goes to 32. The MPC3000 itself swings only 1/8 and 1/16; at 1/32 the MPC 600 S uses the same calculation.</p>
 
 <h3>MPC60: As Measured</h3>
-<p>The MPC60 setting places notes where grooves recorded from a real MPC60 put them, at every setting from 50 to 75. At 1/16 it moves one tick at a time, where the MPC 3000 moves two, so the two part by a tick at 11 of the 26 settings. Its one surprise is 64, which lands on 6 ticks, the same as 63, where an even progression would give 7. It was measured that way, and it plays that way.</p>
+<p>The MPC60 setting places notes where grooves recorded from a real MPC60 put them, at every setting from 50 to 75. At 1/16 its delays are the MPC 3000&rsquo;s at every setting but one: 64 lands on 6 ticks, the same as 63, where the MPC 3000 gives 7. It was measured that way, and it plays that way.</p>
 <table>
   <tr><th class="n">Swing</th><th class="n">50</th><th class="n">51</th><th class="n">52</th><th class="n">53</th><th class="n">54</th><th class="n">55</th><th class="n">56</th><th class="n">57</th><th class="n">58</th><th class="n">59</th><th class="n">60</th><th class="n">61</th><th class="n">62</th></tr>
-  <tr><td>MPC60, 1/16</td><td class="n">0</td><td class="n">0</td><td class="n"><b>1</b></td><td class="n"><b>1</b></td><td class="n">2</td><td class="n">2</td><td class="n"><b>3</b></td><td class="n"><b>3</b></td><td class="n">4</td><td class="n">4</td><td class="n"><b>5</b></td><td class="n"><b>5</b></td><td class="n">6</td></tr>
-  <tr><td>MPC 3000, 1/16</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">2</td><td class="n">2</td><td class="n">2</td><td class="n">2</td><td class="n">4</td><td class="n">4</td><td class="n">4</td><td class="n">4</td><td class="n">6</td><td class="n">6</td></tr>
+  <tr><td>MPC60, 1/16</td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">1</td><td class="n">2</td><td class="n">2</td><td class="n">3</td><td class="n">3</td><td class="n">4</td><td class="n">4</td><td class="n">5</td><td class="n">5</td><td class="n">6</td></tr>
+  <tr><td>MPC 3000, 1/16</td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">1</td><td class="n">2</td><td class="n">2</td><td class="n">3</td><td class="n">3</td><td class="n">4</td><td class="n">4</td><td class="n">5</td><td class="n">5</td><td class="n">6</td></tr>
   <tr><th class="n">Swing</th><th class="n">63</th><th class="n">64</th><th class="n">65</th><th class="n">66</th><th class="n">67</th><th class="n">68</th><th class="n">69</th><th class="n">70</th><th class="n">71</th><th class="n">72</th><th class="n">73</th><th class="n">74</th><th class="n">75</th></tr>
-  <tr><td>MPC60, 1/16</td><td class="n">6</td><td class="n">6</td><td class="n"><b>7</b></td><td class="n">8</td><td class="n">8</td><td class="n"><b>9</b></td><td class="n"><b>9</b></td><td class="n">10</td><td class="n">10</td><td class="n"><b>11</b></td><td class="n"><b>11</b></td><td class="n">12</td><td class="n">12</td></tr>
-  <tr><td>MPC 3000, 1/16</td><td class="n">6</td><td class="n">6</td><td class="n">8</td><td class="n">8</td><td class="n">8</td><td class="n">8</td><td class="n">10</td><td class="n">10</td><td class="n">10</td><td class="n">10</td><td class="n">12</td><td class="n">12</td><td class="n">12</td></tr>
+  <tr><td>MPC60, 1/16</td><td class="n">6</td><td class="n"><b>6</b></td><td class="n">7</td><td class="n">8</td><td class="n">8</td><td class="n">9</td><td class="n">9</td><td class="n">10</td><td class="n">10</td><td class="n">11</td><td class="n">11</td><td class="n">12</td><td class="n">12</td></tr>
+  <tr><td>MPC 3000, 1/16</td><td class="n">6</td><td class="n">7</td><td class="n">7</td><td class="n">8</td><td class="n">8</td><td class="n">9</td><td class="n">9</td><td class="n">10</td><td class="n">10</td><td class="n">11</td><td class="n">11</td><td class="n">12</td><td class="n">12</td></tr>
 </table>
 <p style="font-size:10pt;color:var(--soft)">The delay of the swung 1/16 in ticks (96 PPQN); where they differ, the MPC60 in bold. One tick is 5.2 ms at 120 BPM, 6.9 ms at 90. The grooves measured every note within a few hundredths of a tick of these. The grooves are all 1/16: at 1/8 the MPC60 setting doubles these, and at 1/32 halves them (rounding up), an assumption rather than a measurement.</p>
 
@@ -389,11 +389,11 @@
   <tr><td class="n">54%</td><td class="n">2</td><td class="n">1</td><td class="n">4</td><td class="n">3</td><td class="n">1</td></tr>
   <tr><td class="n">58%</td><td class="n">4</td><td class="n">3</td><td class="n">8</td><td class="n">7</td><td class="n">2</td></tr>
   <tr><td class="n">62%</td><td class="n">6</td><td class="n">5</td><td class="n">12</td><td class="n">11</td><td class="n">3</td></tr>
-  <tr><td class="n">66%</td><td class="n">8</td><td class="n">7</td><td class="n">16</td><td class="n">15</td><td class="n">4</td></tr>
+  <tr><td class="n">66%</td><td class="n">8</td><td class="n">7</td><td class="n">15</td><td class="n">15</td><td class="n">4</td></tr>
   <tr><td class="n">71%</td><td class="n">10</td><td class="n">10</td><td class="n">20</td><td class="n">20</td><td class="n">5</td></tr>
   <tr><td class="n">75%</td><td class="n">12</td><td class="n">12</td><td class="n">24</td><td class="n">24</td><td class="n">6</td></tr>
 </table>
-<p style="font-size:10pt;color:var(--soft)">The delay of the swung step in ticks (96 PPQN), as given in Akai&rsquo;s documentation for the MPC2000, from which this timing is taken. These are tested in the OS against this table.</p>
+<p style="font-size:10pt;color:var(--soft)">The delay of the swung step in ticks (96 PPQN), the MPC 2000&rsquo;s as given in Akai&rsquo;s documentation, the MPC 3000&rsquo;s as measured on it. These are tested in the OS against this table.</p>
 
 <h3>SP12: Six Settings on a 24 PPQN Clock</h3>
 <p>The SP12 setting takes its timing from the E-mu SP-1200&rsquo;s sequencer, which runs at 24 PPQN and offers six swing settings: 50, 54, 58, 63, 67 and 71. Its timing was measured from grooves recorded from an SP-1200: for each setting, where the off-beat 1/16 note actually lands.</p>

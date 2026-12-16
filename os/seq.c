@@ -113,13 +113,13 @@ const int SEQ_SP_SWINGS[SP_SWINGS] = {50, 54, 58, 63, 67, 71};
 // steps of its 24 PPQN clock, as measured from its grooves; an 8th twice that.
 // Swing, after the MPC500/2000 manual (Open500 supplement, page 13): where the swung step of a
 // pair lands, in ticks from the pair's start.
-// MPC3000: fixed steps. The swung 1/32 moves a whole number of ticks, 0 to 6 (50 to 75%,
-// rounded), and the delay doubles for each larger grid: at 1/16, 66% is exactly 8 ticks, a
-// true triplet.
+// MPC3000: (swing - 50) x grid / 50 ticks to the nearest tick, as measured on its own OS 3.12 at
+// every setting, 1/8 and 1/16 (it has no swing at 1/32: ours is the same sum). At 1/16, 66% is 8
+// ticks, a true triplet.
 // MPC2000 (and MPC500): (swing - 50) x grid / 50 ticks, the fraction thrown away: at 1/16, 66%
 // is 7.68, so 7; most settings land up to a tick early.
 // The MPC60's swing, measured from its grooves: the 1/16 delay in ticks for each setting 50..75.
-// It moves a tick at a time (the MPC 3000 setting moves two), and 64 lands on 6, not 7.
+// It moves a tick at a time as the MPC 3000 does, but 64 lands on 6, not 7.
 static const unsigned char MPC60_16[26] = {0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12};
 
 int seq_swing_ticks(const struct seq *s, int grid) {
@@ -128,10 +128,7 @@ int seq_swing_ticks(const struct seq *s, int grid) {
         int sw = s->swing < 50 ? 50 : s->swing > 75 ? 75 : s->swing;
         return grid + (MPC60_16[sw - 50] * grid + 12) / 24;
     }
-    if (s->res == SEQ_RES_MPC3000) {
-        int d32 = ((s->swing - 50) * 12 * 2 + 50) / 100; // (swing - 50) x 12 / 50, rounded
-        return grid + d32 * grid / 12;
-    }
+    if (s->res == SEQ_RES_MPC3000) return grid + ((s->swing - 50) * grid + 25) / 50;
     int k = 0; // the SP-1200
     while (k < SP_SWINGS - 1 && SEQ_SP_SWINGS[k] < s->swing) k++;
     return grid + 2 * k * grid / 24;
@@ -149,9 +146,17 @@ uint32_t seq_correct(const struct seq *s, uint32_t tick, int length) {
     int grid = seq_tc_grid(s->tc);
     int64_t t = tick;
     if (grid > 0) {
-        int64_t step = (t + grid / 2) / grid;
-        t = step * grid;
-        if ((s->tc == TC_8 || s->tc == TC_16 || s->tc == TC_32) && (step & 1)) t = (step - 1) * grid + seq_swing_ticks(s, grid);
+        int swung = s->tc == TC_8 || s->tc == TC_16 || s->tc == TC_32;
+        if (s->res == SEQ_RES_MPC3000) {
+            // The MPC3000 takes the step nearest where the swing puts it, not the nearest even one,
+            // and a tie goes earlier (measured, 1/16 at 66%: 16 -> 0, 17 -> 32, 40 -> 32, 41 -> 48).
+            int64_t pair = t / (2 * grid) * (2 * grid), mid = pair + (swung ? seq_swing_ticks(s, grid) : grid), next = pair + 2 * grid;
+            t = 2 * t <= pair + mid ? pair : 2 * t <= mid + next ? mid : next;
+        } else {
+            int64_t step = (t + grid / 2) / grid;
+            t = step * grid;
+            if (swung && (step & 1)) t = (step - 1) * grid + seq_swing_ticks(s, grid);
+        }
     }
     if (s->res == SEQ_RES_SP1200 && !((s->tc == TC_8 || s->tc == TC_16 || s->tc == TC_32) && grid > 0))
         t = (t + 2) / 4 * 4; // the SP-1200 records on its 24 PPQN clock
