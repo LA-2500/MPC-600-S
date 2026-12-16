@@ -4104,6 +4104,83 @@ static void test_levels_s600_no_held(void) {
     }
 }
 
+// Note On with several pads on one note (16 Levels Velocity): only the newest pad's release ends it.
+static int gated_voices(void) { // sounding and not yet let go
+    int n = 0;
+    for (int i = 0; i < ENGINE_VOICES; i++) {
+        const struct voice *v = &os.engine->voice[i];
+        n += v->stage != 0 && v->stage != 4 && !v->fading; // 4: releasing
+    }
+    return n;
+}
+
+static void priority_pad(int pad, int down) {
+    static int held[16];
+    struct input in = blank();
+    held[pad] = down;
+    if (down) in.pad_hit[pad] = 90;
+    else in.pad_release[pad] = 1;
+    for (int p = 0; p < 16; p++) in.pad_down[p] = held[p];
+    frame(&in);
+    render(128);
+}
+
+static void test_note_on_priority(void) {
+    for (int s600 = 0; s600 < 2; s600++)
+        for (int mono = 0; mono < 2; mono++) {
+            seq_fresh();
+            os.seq.metronome = METRO_OFF;
+            os_pad_load(&os, 0, constant(44100), "Held");
+            os_program_set_s600(&os, 0, s600);
+            os.pads[0].p.loop_on = 1, os.pads[0].p.gate = 1, os.pads[0].p.mono = mono;
+            os.pads[0].sp.note_on = 1, os.pads[0].sp.mono = mono;
+            os_pad_push(&os, 0);
+            os.levels_on = 1, os.levels_type = LEVELS_VELOCITY, os.levels_pad = 0;
+            os.screen = OS_MAIN;
+            priority_pad(3, 1), priority_pad(9, 1);
+            int both = gated_voices();
+            CHECK(both >= 1);
+            priority_pad(3, 0);
+            CHECK(gated_voices() == both); // the older pad up: nothing changes
+            priority_pad(9, 0);
+            CHECK(gated_voices() == 0); // the newest up: the note ends
+            priority_pad(3, 1), priority_pad(9, 1), priority_pad(9, 0);
+            CHECK(gated_voices() == 0); // the newest up first: ended, the older does not bring it back
+            priority_pad(3, 0);
+            CHECK(gated_voices() == 0);
+            os.levels_type = LEVELS_TUNE, os.levels_root = 4; // Tune: a chord's notes end each on its own
+            priority_pad(3, 1), priority_pad(9, 1), priority_pad(3, 0);
+            CHECK(gated_voices() == 1);
+            priority_pad(9, 0);
+            CHECK(gated_voices() == 0);
+            // Recorded: the older note lasts to the newer one, which lasts to its own release.
+            os.levels_type = LEVELS_VELOCITY;
+            os.seq.tc = TC_OFF;
+            seq_play(&os.seq, 1);
+            seq_rec_button(&os.seq);
+            render(4096);
+            priority_pad(3, 1);
+            for (int b = 0; b < 100; b++) render(256);
+            priority_pad(9, 1);
+            for (int b = 0; b < 50; b++) render(256);
+            priority_pad(3, 0);
+            for (int b = 0; b < 100; b++) render(256);
+            priority_pad(9, 0);
+            const struct seq_track *k = &os.seq.sequence[os.seq.current].track[os.seq.track];
+            CHECK(k->count == 2);
+            if (k->count == 2) {
+                int gap = (int)(k->notes[1].tick - k->notes[0].tick);
+                CHECK(k->notes[0].dur >= gap && k->notes[0].dur <= gap + 2);
+                CHECK(k->notes[1].dur > gap * 5 / 4); // 150 blocks against 100
+            }
+            seq_stop(&os.seq, 1);
+            for (int b = 0; b < 400; b++) render(128);
+            CHECK(voices() == 0);
+            os.levels_on = 0;
+            os_program_set_s600(&os, 0, 0);
+        }
+}
+
 // The same, with the sequencer playing and overdubbing what is pressed, several passes, then
 // playing it back with the pads up: a looping sound never left on after Stop.
 static void test_levels_s600_seq_no_held(void) {
@@ -12231,6 +12308,7 @@ int main(int argc, char **argv) {
     test_stereo_enhancer();
     test_knob_fx_padding();
     test_levels_s600_no_held();
+    test_note_on_priority();
     test_levels_s600_seq_no_held();
     test_levels_s600_wild();
     test_levels_s600_poly_live();

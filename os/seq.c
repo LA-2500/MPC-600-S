@@ -1283,6 +1283,17 @@ int seq_record_hit_late(struct seq *s, int note, int tune, int vel, int late_us)
             // A hit from the end of the pass before is not: this pass reaches it later.
             n->fresh = counting || (!before_wrap && (tick >= s->pos || tick + (uint32_t)SEQ_PPQ < s->pos));
             int r = rec_index(note, tune);
+            // The same note still held by another pad (16 Levels Velocity): it lasts to this one,
+            // which takes it over when played back as it did live.
+            if (s->rec[r].open && s->rec[r].note == note && s->rec[r].tune == tune && s->rec[r].tick != tick) {
+                double held = hit_abs - s->rec[r].abs + 1;
+                struct seq_track *k = &s->sequence[s->rec[r].seq].track[s->rec[r].track];
+                for (int i = lower_bound(k, s->rec[r].tick); i < k->count && k->notes[i].tick == s->rec[r].tick; i++)
+                    if (k->notes[i].note == note && k->notes[i].tune == tune) {
+                        k->notes[i].dur = (uint16_t)(held < 1 ? 1 : held > 65535 ? 65535 : (int)held);
+                        break;
+                    }
+            }
             s->rec[r].open = 1;
             s->rec[r].seq = s->current;
             s->rec[r].track = s->track;

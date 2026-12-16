@@ -18,7 +18,7 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.2K"
+#define OS_NUMBER "2.2L"
 #define OS_VERSION "LA Version " OS_NUMBER " (12/16/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
@@ -193,6 +193,7 @@ struct os {
     int knob_mode; // KNOB_CATCH (to start), KNOB_JUMP or KNOB_SCALE
     int sounding[16]; // engine pad held under each physical pad, or -1
     int sounding_key[16];
+    unsigned press_n, pad_press[16], midi_press[128]; // the order the pads and MIDI keys went down in (Note On)
     struct { int id, key; } live_on[32]; // notes started from the pads since they were last all up
     int nlive_on;
     int rec_tune[16];

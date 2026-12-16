@@ -1100,7 +1100,23 @@ void os_audition(struct os *s, int note, int tune, int vel) {
 // from note 60 at the sound's own pitch), the bend and mod wheels reach S600 voices.
 // A note's release, or held back while the sustain pedal is down: the sound with NORMAL, the
 // sound and the recorded length with TO DURATION.
-static void release_note(struct os *s, int id, int key, int rec_note, int rec_tune) {
+// Note On, as on our MPC 2500: pads (or keys) playing one sound at one pitch, as 16 Levels
+// Velocity does, share its note, and only the newest one's release ends it. Letting go of an
+// older one does nothing. Pads at other pitches (16 Levels Tune) keep notes of their own.
+// Whether one pressed after `after` still holds this sound, or (rec) this recorded note.
+static int newer_holds(const struct os *s, unsigned after, int rec, int id, int key) {
+    for (int i = 0; i < 16; i++)
+        if (s->pad_press[i] > after && (rec ? s->rec_note[i] == id && s->rec_tune[i] == key
+                                            : s->sounding[i] == id && s->sounding_key[i] == key)) return 1;
+    for (int k = 0; k < 128; k++)
+        if (s->midi_press[k] > after && s->midi_key[k] == key && (rec ? s->midi_rec[k] == id : s->midi_held[k] == id + 1)) return 1;
+    return 0;
+}
+
+// `press`: when the pad or key let go went down.
+static void release_note(struct os *s, unsigned press, int id, int key, int rec_note, int rec_tune) {
+    if (id >= 0 && newer_holds(s, press, 0, id, key)) id = -1;
+    if (rec_note >= 0 && newer_holds(s, press, 1, rec_note, rec_tune)) rec_note = -1;
     int hold = s->sus_down && s->midi.sustain != SUS_FOOT;
     if (id >= 0) {
         if (hold && s->sus_n < 64) s->sus_snd[s->sus_n].id = id, s->sus_snd[s->sus_n++].key = key;
@@ -1114,8 +1130,10 @@ static void release_note(struct os *s, int id, int key, int rec_note, int rec_tu
 }
 
 static void sustain_up(struct os *s) {
-    for (int i = 0; i < s->sus_n; i++) engine_note_off_key(s->engine, s->sus_snd[i].id, s->sus_snd[i].key);
-    for (int i = 0; i < s->sus_rn; i++) seq_record_release_tuned(&s->seq, s->sus_rec[i].note, s->sus_rec[i].tune);
+    for (int i = 0; i < s->sus_n; i++) // (a note played again and still held is its pad's to end)
+        if (!newer_holds(s, 0, 0, s->sus_snd[i].id, s->sus_snd[i].key)) engine_note_off_key(s->engine, s->sus_snd[i].id, s->sus_snd[i].key);
+    for (int i = 0; i < s->sus_rn; i++)
+        if (!newer_holds(s, 0, 1, s->sus_rec[i].note, s->sus_rec[i].tune)) seq_record_release_tuned(&s->seq, s->sus_rec[i].note, s->sus_rec[i].tune);
     s->sus_n = s->sus_rn = 0;
 }
 
@@ -1271,10 +1289,11 @@ static void midi_in(struct os *s, struct ui *u, const unsigned char *m, int from
     if (st != 0x90 && st != 0x80) return;
     if (M->recv && ch != M->recv) return; // Receive Chn
     int key = m[1] & 127, vel = st == 0x90 ? m[2] : 0;
-    release_note(s, s->midi_held[key] ? s->midi_held[key] - 1 : -1, s->midi_key[key], s->midi_rec[key], s->midi_key[key]);
+    release_note(s, s->midi_press[key], s->midi_held[key] ? s->midi_held[key] - 1 : -1, s->midi_key[key], s->midi_rec[key], s->midi_key[key]);
     s->midi_held[key] = 0;
     s->midi_rec[key] = -1;
     if (!vel) return;
+    s->midi_press[key] = ++s->press_n;
     if (s->screen == OS_ARPEDIT) { // Pattern Edit: the key enters its note at the step, as a pad does
         int tune = arpedit_key(s, key);
         if (tune != ARPEDIT_SILENT) {
@@ -1308,11 +1327,13 @@ static void midi_in(struct os *s, struct ui *u, const unsigned char *m, int from
 static void pad_up(struct os *s, int i) {
     if (s->lp_kit && s->lp_pad[i].pad >= 0) engine_note_off(s->engine, ENGINE_KIT_PAD - s->lp_pad[i].pad);
     if (s->sounding[i] >= 0 || s->rec_note[i] >= 0) { // the sustain pedal may hold them back
-        release_note(s, s->sounding[i], s->sounding_key[i], s->rec_note[i], s->rec_tune[i]);
+        release_note(s, s->pad_press[i], s->sounding[i], s->sounding_key[i], s->rec_note[i], s->rec_tune[i]);
         s->sounding[i] = s->rec_note[i] = -1;
     }
     if (s->live_midi[i] >= 0) {
-        seq_live_midi(&s->seq, s->live_midi[i] >> 8, s->live_midi[i] & 0x7f, 0);
+        int newer = 0; // the same note sent by a pad pressed since and still held: that one ends it
+        for (int k = 0; k < 16; k++) newer |= s->live_midi[k] == s->live_midi[i] && s->pad_press[k] > s->pad_press[i];
+        if (!newer) seq_live_midi(&s->seq, s->live_midi[i] >> 8, s->live_midi[i] & 0x7f, 0);
         s->live_midi[i] = -1;
     }
     if (s->rec_note[i] >= 0) {
@@ -1334,6 +1355,8 @@ static void pad_up(struct os *s, int i) {
 // it records into the active track while the sequencer records.
 static void load_preview_pad(struct os *s, int i, int vel);
 static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) {
+    unsigned before = s->pad_press[i];
+    s->pad_press[i] = ++s->press_n;
     if (in->shift) {
         shift_pad(s, u, i);
         return;
@@ -1463,7 +1486,7 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
         // A press with no release seen since the last (a missed release, or the bank or 16 Levels
         // root changed under a held pad): the note it was holding goes first, so none is left on.
         if (s->sounding[i] >= 0) {
-            release_note(s, s->sounding[i], s->sounding_key[i], -1, 0);
+            release_note(s, before, s->sounding[i], s->sounding_key[i], -1, 0);
             s->sounding[i] = -1;
         }
         int id = play_sound(s, note, tune, vel, type);
