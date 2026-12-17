@@ -10,6 +10,7 @@
 #include "snd.h"
 #include "seqimport.h"
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -436,6 +437,33 @@ static void test_ring_full(void) {
     CHECK(sent == ENGINE_RING);
     render(16);
     CHECK(engine_update(&e, 0, &p) == 0);
+}
+
+// More settings than the ring holds, as loading a project sends: none is lost. Before the audio
+// starts the sender takes them in itself; with it running, it waits for room.
+static void *ring_reader(void *on) {
+    static float out[2 * 128];
+    while (atomic_load((atomic_int *)on)) engine_render(&e, out, 128), usleep(2000);
+    return 0;
+}
+
+static void test_ring_settings_kept(void) {
+    static const int N = 3000;
+    for (int live = 0; live < 2; live++) {
+        engine_init(&e);
+        e.offline = !live;
+        atomic_int on = 1;
+        pthread_t t;
+        if (live) pthread_create(&t, 0, ring_reader, &on);
+        struct pad_params p = params(1);
+        int lost = 0;
+        for (int i = 0; i < N; i++) p.gate = i & 1, p.fine = i % 97, lost += engine_update(&e, i % ENGINE_SLOTS, &p) != 0;
+        if (live) usleep(20000), atomic_store(&on, 0), pthread_join(t, 0);
+        else render(16);
+        CHECK(lost == 0);
+        CHECK(e.pad[(N - 1) % ENGINE_SLOTS].p.gate == 1 && e.pad[(N - 1) % ENGINE_SLOTS].p.fine == (N - 1) % 97);
+        e.offline = 0;
+    }
 }
 
 static size_t make_wav(unsigned char *b, int format, int bits, int ch, const void *pcm, size_t n, int odd_chunk) {
@@ -9931,6 +9959,100 @@ static void test_instrument_stage(void) {
 
 // The panel's messages: buttons (a press, a release, a quick tap's release on the next frame),
 // the wheel and its push, the knobs, the slider, SHIFT, and the pads (light touches ignored).
+// ERASE held and three pads pressed together, one landing at velocity 12 (as in the panel capture):
+// all three erase. A light hit over at once, or one without ERASE, is still nothing.
+static void test_erase_light_pads(void) {
+    seq_fresh();
+    int threshold = panel_pad_threshold();
+    panel_set_pad_threshold(30); // as it comes
+    struct seq_track *k = &os.seq.sequence[os.seq.current].track[os.seq.track];
+    for (int t = 0; t < 32; t++)
+        for (int p = 0; p < 4; p++) seq_add_note(&os.seq, os.seq.current, os.seq.track, (uint32_t)(t * SEQ_PPQ / 4 + 3), os.bank * 16 + p, 100, 12);
+    int before = count_note(k, os.bank * 16);
+    struct input_dev dev = {0};
+    struct input in;
+    int erase = 0;
+    while (erase < 128 && (input_begin(&in, &dev), input_push(&dev, &in, (unsigned char[3]){0x90, (unsigned char)erase, 127}), !(in.held >> IN_ERASE & 1)))
+        memset(&dev, 0, sizeof dev), erase++;
+    CHECK(erase < 128);
+    memset(&dev, 0, sizeof dev);
+    seq_play(&os.seq, 1);
+    input_begin(&in, &dev);
+    input_push(&dev, &in, (unsigned char[3]){0x99, (unsigned char)INPUT_PAD_NOTE[3], 12}); // no ERASE yet
+    CHECK(in.pad_hit[3] < 0 && input_light_wait(&dev) == 0);
+    input_push(&dev, &in, (unsigned char[3]){0x90, (unsigned char)erase, 127});
+    frame(&in);
+    input_begin(&in, &dev);
+    input_push(&dev, &in, (unsigned char[3]){0x99, (unsigned char)INPUT_PAD_NOTE[0], 110});
+    input_push(&dev, &in, (unsigned char[3]){0x99, (unsigned char)INPUT_PAD_NOTE[1], 90});
+    input_push(&dev, &in, (unsigned char[3]){0x99, (unsigned char)INPUT_PAD_NOTE[2], 12});
+    input_push(&dev, &in, (unsigned char[3]){0x99, (unsigned char)INPUT_PAD_NOTE[3], 9}); // the pad beside, shaken
+    CHECK(in.pad_hit[2] < 0 && input_light_wait(&dev) > 0);
+    frame(&in);
+    input_begin(&in, &dev);
+    input_push(&dev, &in, (unsigned char[3]){0x89, (unsigned char)INPUT_PAD_NOTE[3], 0});
+    CHECK(!input_light_pads(&dev, &in));
+    usleep(70 * 1000);
+    CHECK(input_light_pads(&dev, &in) && in.pad_hit[2] == 12 && in.pad_down[2] && in.pad_hit[3] < 0 && input_light_wait(&dev) == 0);
+    frame(&in);
+    CHECK(os.seq.erase_n == 3);
+    for (int f = 0; f < 60; f++) input_begin(&in, &dev), frame(&in);
+    for (int p = 0; p < 3; p++) CHECK(count_note(k, os.bank * 16 + p) < before);
+    CHECK(count_note(k, os.bank * 16 + 3) == before);
+    input_begin(&in, &dev);
+    for (int p = 0; p < 3; p++) input_push(&dev, &in, (unsigned char[3]){0x89, (unsigned char)INPUT_PAD_NOTE[p], 0});
+    frame(&in);
+    CHECK(os.seq.erase_n == 0);
+    seq_stop(&os.seq, 1);
+    panel_set_pad_threshold(threshold);
+}
+
+// A pedal-down whose pedal-up never came held every Note On pad until a restart: STOP twice, or
+// All Notes Off, lifts it.
+static void test_pedal_stuck(void) {
+    for (int way = 0; way < 2; way++) {
+        seq_fresh();
+        os_pad_load(&os, 0, constant(44100 * 4), "Long");
+        os.pads[0].p.gate = 1;
+        os_pad_push(&os, 0);
+        os.screen = OS_MAIN;
+        os.midi_in_read = fake_midi_read;
+        midi_push(0xB0, 64, 127);
+        priority_pad(0, 1), priority_pad(0, 0);
+        CHECK(gated_voices() == 1); // the pedal holds it
+        if (way) {
+            midi_push(0xB0, 123, 0);
+            struct input in = blank();
+            frame(&in), render(128);
+        } else {
+            for (int i = 0; i < 2; i++) {
+                struct input in = blank();
+                in.down = in.held = 1u << IN_STOP;
+                frame(&in), render(128);
+            }
+        }
+        CHECK(!os.sus_down && gated_voices() == 0);
+        priority_pad(0, 1), priority_pad(0, 0);
+        CHECK(gated_voices() == 0); // Note On again
+        os.midi_in_read = 0;
+    }
+}
+
+// BLACK/WHITE: the screen's two colours, after the ones already there (a saved choice keeps its place).
+static void test_black_white(void) {
+    CHECK(SCREEN_BLACK_WHITE == SCREEN_SCHEMES - 1 && SCREEN_FAIRLIGHT == 7 && !strcmp(lcd_scheme_name(SCREEN_BLACK_WHITE), "BLACK/WHITE"));
+    seq_fresh();
+    os.screen_scheme = SCREEN_BLACK_WHITE;
+    char line[200];
+    prefs_save_line(&os, line, sizeof line);
+    seq_fresh();
+    prefs_load_line(&os, line);
+    prefs_apply(&os);
+    CHECK(os.screen_scheme == SCREEN_BLACK_WHITE && lcd_bg == 0x000000 && lcd_fg == 0xffffff);
+    os.screen_scheme = SCREEN_MPC3000;
+    prefs_apply(&os);
+}
+
 static void test_panel_input(void) {
     struct input_dev dev = {0};
     struct input in;
@@ -12255,6 +12377,7 @@ int main(int argc, char **argv) {
     test_filter_removes_highs();
     test_retire_waits_for_audio();
     test_ring_full();
+    test_ring_settings_kept();
     test_wav();
     test_title(argc > 1 ? argv[1] : 0);
     test_screen(argc > 1 ? argv[1] : 0);
@@ -12355,6 +12478,9 @@ int main(int argc, char **argv) {
     test_guards();
     test_pad_bounce();
     test_panel_input();
+    test_erase_light_pads();
+    test_pedal_stuck();
+    test_black_white();
     test_rename(argc > 1 ? argv[1] : 0);
     test_instrument_stage();
     test_arp_more();

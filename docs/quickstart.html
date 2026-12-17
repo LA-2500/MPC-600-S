@@ -50,21 +50,23 @@
 
 <h2>1. Put It on the Card</h2>
 <ol>
-  <li>Unzip the OS zip. Inside is one folder, <span class="lcd">autorun</span>.</li>
-  <li>Copy the <span class="lcd">autorun</span> folder to the <strong>top level</strong> of the SD card: not inside another folder, and with its name and the files in it unchanged. The card should look like this:
+  <li>Unzip the OS zip. Inside are a folder, <span class="lcd">autorun</span>, and a file, <span class="lcd">autorun.sh</span>.</li>
+  <li>Copy <strong>both</strong> to the <strong>top level</strong> of the SD card: not inside another folder, and with their names and contents unchanged. (Akai firmware 1.3 starts the folder, 1.4 the file.) The card should look like this:
 <pre>SD card
-└── autorun
-    ├── autorun.check
-    ├── autorun.json
-    ├── autorun.sh
-    └── mpc-os</pre></li>
+├── autorun
+│   ├── autorun.check
+│   ├── autorun.json
+│   ├── autorun.sh
+│   └── mpc-os
+└── autorun.sh</pre></li>
   <li>Eject the card from the computer properly before taking it out.</li>
 </ol>
 
 <h2>2. Start It</h2>
+<p><strong>Akai firmware 1.4 and later</strong>: first, once, with the MPC Sample running as it came, press <span class="key">SHIFT + Pad 8</span> (MIDI Config) and turn on <strong>Dev Enhancements</strong> (Developer Mode). Without it 1.4 does not look for the file on the card. Firmware 1.3 does not need this.</p>
 <ol>
   <li>With the MPC Sample off, put the card in.</li>
-  <li>Turn the MPC Sample on. It starts as usual, and a few seconds later the MPC 600 S takes over the screen and shows its title screen, then its main page.</li>
+  <li>Turn the MPC Sample on. It starts as usual. Firmware 1.4 then asks whether to run <span class="lcd">autorun.sh</span>: answer <strong>Yes</strong> (it asks every time). A few seconds later the MPC 600 S takes over the screen and shows its title screen, then its main page.</li>
 </ol>
 <p>The MPC 600 S runs from the card every time it is in. Nothing is installed on the MPC Sample itself.</p>
 
@@ -72,10 +74,10 @@
 <p>The first time it runs, the MPC 600 S makes a folder named <span class="lcd">MPC600S</span> at the top of the card. Your projects, programs, samples, settings, effects chains and exports go there (see the manual&rsquo;s chapter on saving and loading). Keep the card in while you work.</p>
 
 <h2>4. Back to the Stock MPC Sample</h2>
-<p>Turn the MPC Sample off and take the card out (or remove the <span class="lcd">autorun</span> folder from it). It starts as it came from Akai; nothing on it was changed.</p>
+<p>Turn the MPC Sample off and take the card out (or remove <span class="lcd">autorun</span> and <span class="lcd">autorun.sh</span> from it). It starts as it came from Akai; nothing on it was changed.</p>
 
 <h2>5. Updating</h2>
-<p>Download the new OS zip and replace the <span class="lcd">autorun</span> folder on the card with the new one. The <span class="lcd">MPC600S</span> folder, with your work and settings, is not touched.</p>
+<p>Download the new OS zip and replace the <span class="lcd">autorun</span> folder and <span class="lcd">autorun.sh</span> on the card with the new ones. (Coming from 2.2L or earlier there is no <span class="lcd">autorun.sh</span> on the card yet: copy it too.) The <span class="lcd">MPC600S</span> folder, with your work and settings, is not touched.</p>
 
 <h2>Optional: Stems</h2>
 <p>The Stems page (<span class="key">SAMPLE REC</span> pressed until it shows <em>Stems</em>) separates a pad&rsquo;s sound into its drums, bass, vocals or music. It needs three model files that are too big to go with the OS, so they are a separate download: <strong>MPC600S-stems.zip</strong>, about 107 MB. Everything else works without them; the Stems page says <span class="lcd">No stem models on the card</span> until they are there.</p>
@@ -97,6 +99,7 @@
 
 <h2>If It Does Not Start</h2>
 <ul>
+  <li>On Akai firmware 1.4: check that <span class="lcd">autorun.sh</span> is at the top of the card next to the <span class="lcd">autorun</span> folder, that Dev Enhancements is on, and that you answered Yes.</li>
   <li>Check the <span class="lcd">autorun</span> folder is at the top of the card, not in another folder (unzipping sometimes makes an extra folder around it), and that nothing in it was renamed or edited: the MPC Sample checks the files and will not run them otherwise.</li>
   <li>Give it time: the stock app starts first, and the MPC 600 S takes over when it is up, up to 45 seconds after power-on.</li>
   <li>Try another card, or format this one in a computer (FAT32 or exFAT) and copy the folder again.</li>

@@ -3,8 +3,10 @@
 
 usage: make_autorun.py NAME PROGRAM OUTDIR [EXTRA_FILE ...]
 
-Writes OUTDIR/autorun/ (the folder the card needs at its top) and OUTDIR/NAME.zip (that
-folder, zipped). In the folder:
+Writes OUTDIR/autorun/ and OUTDIR/autorun.sh (both go at the top of the card) and
+OUTDIR/NAME.zip (the two, zipped). Akai's 1.3 firmware starts the folder; 1.4 looks only for
+autorun.sh at the top of the card, with Developer Mode on, and asks first: that file just runs
+the folder's. In the folder:
 
   autorun.json   what the MPC Sample's script runner reads: run autorun.sh, without asking
   autorun.sh     the start-up script (below)
@@ -90,6 +92,16 @@ fi
 systemd-run --unit="$name" --collect --no-block /bin/sh "/run/$name-start.sh" "$here" "$name"
 '''
 
+# The card's top-level autorun.sh, for Akai 1.4: started by the stock app (a systemd unit, with
+# next to nothing in its environment). It must not set SAMPLE_BASE_ASKED: the stock app is running.
+TOP = r'''#!/bin/sh
+# Akai firmware 1.4 and later starts this file (Developer Mode on). Firmware 1.3 starts the
+# autorun folder itself. Keep both at the top of the card.
+PATH=${PATH:-/usr/sbin:/usr/bin:/sbin:/bin}
+export PATH
+exec /bin/sh "$(dirname -- "$0")/autorun/autorun.sh"
+'''
+
 
 def main():
     if len(sys.argv) < 4:
@@ -124,6 +136,11 @@ def main():
         p = os.path.join(pkg, fname)
         os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
+    top = os.path.join(out, "autorun.sh")
+    with open(top, "wb") as f:
+        f.write(TOP.encode())
+    os.chmod(top, 0o755)
+
     zpath = os.path.join(out, f"{name}.zip")
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for fname in sorted(os.listdir(pkg)):
@@ -132,6 +149,10 @@ def main():
             info.compress_type = zipfile.ZIP_DEFLATED
             with open(os.path.join(pkg, fname), "rb") as f:
                 z.writestr(info, f.read())
+        info = zipfile.ZipInfo("autorun.sh", date_time=(2026, 1, 1, 0, 0, 0))
+        info.external_attr = 0o755 << 16
+        info.compress_type = zipfile.ZIP_DEFLATED
+        z.writestr(info, TOP.encode())
     print(zpath)
 
 

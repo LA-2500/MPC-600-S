@@ -1137,6 +1137,13 @@ static void sustain_up(struct os *s) {
     s->sus_n = s->sus_rn = 0;
 }
 
+// The pedal up, whatever it last sent: a pedal-down whose pedal-up never came (a cable pulled, a
+// keyboard turned off) held every pad and key, Note On or not, until the MPC was restarted.
+static void pedal_clear(struct os *s) {
+    s->sus_down = 0;
+    sustain_up(s);
+}
+
 // The pedal as a footswitch: PLAY/STOP, REC/OVERDUB (stopped, it starts an overdub;
 // playing, it punches in and out), AUDIO REC (an audio track or Live Looper take), or LOOP NEXT
 // (a Live Looper take on the next empty pad each press; STOP ends it).
@@ -1267,7 +1274,8 @@ static void midi_in(struct os *s, struct ui *u, const unsigned char *m, int from
     if (st == 0xb0 && foot_in(s, u, ch, m[1], m[2])) return;
     if (st == 0xb0) {
         if (m[1] == 1) engine_set_mod(s->engine, m[2]), infx_wah_pedal(s, m[2]); // the wah follows the mod wheel
-        if (m[1] == 64) { // the sustain pedal
+        if (m[1] == 120 || m[1] == 121 || m[1] == 123) pedal_clear(s); // All Sound Off, Reset Controllers, All Notes Off
+        if (m[1] == 64 && (!M->recv || ch == M->recv)) { // the sustain pedal, on the Receive Chn as the notes are
             int down = m[2] >= 64;
             if (M->sustain == SUS_FOOT) {
                 // the footswitch is read below, on its own channel and CC
@@ -1516,6 +1524,9 @@ static void handle_pads(struct os *s, struct ui *u, const struct input *in) {
             seq_repeat_pressure(&s->seq, i, in->pad_pressure[i]);
         if (released && !in->pad_down[i]) pad_up(s, i);
     }
+    // A pad the panel says is up, its release never seen here: let go now, not at its next press.
+    for (int i = 0; i < 16; i++)
+        if (!in->pad_down[i] && !in->pad_release[i] && in->pad_hit[i] < 0 && s->sounding[i] >= 0) pad_up(s, i);
     // Every pad up, no key or pedal holding: each note the pads started is let go once more, so a
     // release the panel never sent cannot leave an S600 (or 16 Levels) note sounding.
     if (s->nlive_on) {
@@ -3253,7 +3264,7 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
     if (input_down(in, IN_STOP)) {
         held_note_log(s, in);
         int64_t now = now_ms(u);
-        if (now - s->last_stop_ms < STOP_DOUBLE_MS) engine_kill_all(s->engine);
+        if (now - s->last_stop_ms < STOP_DOUBLE_MS) pedal_clear(s), engine_kill_all(s->engine);
         s->last_stop_ms = now;
     }
     // A note on MIDI IN starts a recording that waits for a key. Read every frame, so notes

@@ -59,6 +59,8 @@ struct input_dev {
     long long ctl_ms;      // the last knob, slider or wheel movement (or wheel push)
     int pad_on_vel[16];    // the velocity of each pad's last press
     unsigned rejected;     // readings and pad hits thrown away as noise (not light pads: see light)
+    long long light_ms[16]; // a pad hit passed over as too light while ERASE is held, still down (0 none): see input_light_pads
+    int light_vel[16];
     unsigned light;        // pad hits under the Pad Threshold, ignored
     // The page buttons (CONFIRM_BUTTONS in panel.c) count only as a whole press: their note-on
     // waits here until the release comes, at least CONFIRM_MIN_MS later. A stray note-on alone,
@@ -82,6 +84,10 @@ struct input_dev {
 void input_begin(struct input *in, const struct input_dev *dev);
 // The releases held over from the last frame (input_dev's late_up), into this one. 1 if any.
 int input_late_releases(struct input_dev *dev, struct input *in);
+// Pads hit too lightly to play while ERASE is held, still down after LIGHT_HOLD_MS: pressed, to
+// erase. 1 if any. And how long until the next could be (0 none waiting).
+int input_light_pads(struct input_dev *dev, struct input *in);
+int input_light_wait(const struct input_dev *dev);
 // One message from the panel (three bytes, status first) into the frame and the panel state.
 void input_push(struct input_dev *dev, struct input *in, const unsigned char m[3]);
 unsigned panel_flicker(void); // knob, slider and volume readings passed over as a control at rest flickering

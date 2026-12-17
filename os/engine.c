@@ -93,10 +93,12 @@ void engine_set_click(struct engine *e, int accent, const struct sample *s) {
     if (s) e->click[accent ? 1 : 0] = s;
 }
 
+static int send_sure(struct engine *e, const struct event *ev);
+
 int engine_set_pad(struct engine *e, int pad, const struct sample *s, const struct pad_params *p) {
     struct event ev = {.type = EV_SET_PAD, .pad = pad, .s = s};
     if (p) ev.p = *p;
-    return engine_send(e, &ev);
+    return send_sure(e, &ev);
 }
 
 int engine_send(struct engine *e, const struct event *ev) {
@@ -105,6 +107,30 @@ int engine_send(struct engine *e, const struct event *ev) {
     if (head - tail >= ENGINE_RING) return -1;
     e->ring[head % ENGINE_RING] = *ev;
     atomic_store_explicit(&e->head, head + 1, memory_order_release);
+    return 0;
+}
+
+// The same, for what must not be lost (a pad's settings, a note's release, a track's level): with
+// the ring full it waits for the audio to make room. Loading a project sends more than the ring
+// holds, and a pad whose settings were dropped played on with its old ones (Note On not heard by
+// the sequence) until the next start. With no audio running it waits 250 ms once, not each time.
+static int send_sure(struct engine *e, const struct event *ev) {
+    for (int tries = 0; engine_send(e, ev) != 0; tries++) {
+        if (e->offline) {
+            float none[2 * 16];
+            engine_render(e, none, 16);
+            continue;
+        }
+        unsigned tail = atomic_load_explicit(&e->tail, memory_order_acquire);
+        if (e->stuck && e->stuck_tail == tail) return -1;
+        if (tries >= 250) {
+            e->stuck = 1, e->stuck_tail = tail;
+            return -1;
+        }
+        struct timespec t = {0, 1000000};
+        nanosleep(&t, 0);
+    }
+    e->stuck = 0;
     return 0;
 }
 
@@ -136,13 +162,13 @@ int engine_note_on_layers(struct engine *e, int pad, int vel, int key, const str
 int engine_track_eq(struct engine *e, int track, int on, const float c[3][5]) {
     struct event ev = {.type = EV_EQ, .track = track, .track_cut = on};
     if (c) memcpy(ev.eq, c, sizeof ev.eq);
-    return engine_send(e, &ev);
+    return send_sure(e, &ev);
 }
 
 int engine_track_sends(struct engine *e, int track, const unsigned char *levels) {
     struct event ev = {.type = EV_SEND, .track = track};
     for (int i = 0; i < ENGINE_SENDS; i++) ev.eq[i / 5][i % 5] = levels[i] / 100.0f;
-    return engine_send(e, &ev);
+    return send_sure(e, &ev);
 }
 
 int engine_play_pos(struct engine *e, int pad) {
@@ -152,26 +178,21 @@ int engine_play_pos(struct engine *e, int pad) {
 
 int engine_track_mix(struct engine *e, int track, int level, int pan) {
     struct event ev = {.type = EV_MIX, .track = track, .track_cut = level_cut(level), .track_pan = pan};
-    return engine_send(e, &ev);
+    return send_sure(e, &ev);
 }
 
 int engine_set_pad_layers(struct engine *e, int pad, const struct sample *s, const struct sample *s2,
                           const struct pad_params *p) {
     struct event ev = {.type = EV_SET_PAD, .pad = pad, .s = s, .s2 = s2};
     if (p) ev.p = *p;
-    return engine_send(e, &ev);
+    return send_sure(e, &ev);
 }
 
 // A note-off is never dropped, or its note would hold forever: with the ring full (a burst of
 // pad updates, say), it waits for the audio thread to make room, up to a quarter second.
 int engine_note_off_key(struct engine *e, int pad, int key) {
     struct event ev = {.type = EV_OFF, .pad = pad, .key = key};
-    for (int tries = 0; tries < 250; tries++) {
-        if (engine_send(e, &ev) == 0) return 0;
-        struct timespec t = {0, 1000000};
-        nanosleep(&t, 0);
-    }
-    return engine_send(e, &ev);
+    return send_sure(e, &ev);
 }
 
 void engine_set_bend(struct engine *e, int value) {
@@ -184,18 +205,18 @@ void engine_set_mod(struct engine *e, int value) {
 
 int engine_update(struct engine *e, int pad, const struct pad_params *p) {
     struct event ev = {.type = EV_UPDATE, .pad = pad, .p = *p};
-    return engine_send(e, &ev);
+    return send_sure(e, &ev);
 }
 
 int engine_kill_all(struct engine *e) {
     struct event ev = {.type = EV_KILL_ALL};
-    return engine_send(e, &ev);
+    return send_sure(e, &ev);
 }
 
 int engine_set_inserts(struct engine *e, const int *tracks) {
     struct event ev = {.type = EV_INSERTS};
     for (int i = 0; i < ENGINE_INSERTS; i++) ev.ins[i] = tracks[i];
-    return engine_send(e, &ev);
+    return send_sure(e, &ev);
 }
 
 // The key map goes into a staging copy (one the audio thread has finished with), and the
@@ -220,7 +241,7 @@ int engine_set_keymap(struct engine *e, int slot, int at, const struct keymap *k
         ev.seq = ++e->km_seq;
         e->km_stage_seq[free_at] = ev.seq;
     }
-    return engine_send(e, &ev);
+    return send_sure(e, &ev);
 }
 
 void engine_retire(struct engine *e, struct sample *s) {
@@ -231,7 +252,7 @@ void engine_retire(struct engine *e, struct sample *s) {
     if (slot < 0) return;
     uint32_t seq = ++e->retire_seq;
     struct event ev = {.type = EV_RETIRE, .seq = seq, .s = s};
-    if (engine_send(e, &ev) != 0) return;
+    if (send_sure(e, &ev) != 0) return;
     e->retired[slot].s = s;
     e->retired[slot].seq = seq;
 }

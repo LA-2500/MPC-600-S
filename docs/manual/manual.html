@@ -70,7 +70,7 @@
   <div class="line">MIDI PRODUCTION CENTER</div>
   <div class="rule"></div>
   <div class="model">MPC 600 S</div>
-  <div class="ver">LA Version 2.2L &middot; for the Akai MPC Sample</div>
+  <div class="ver">LA Version 2.2M &middot; for the Akai MPC Sample</div>
   <div class="book">Operator&rsquo;s Manual</div>
   <div class="by">Copyright 1987&ndash;2027</div>
 </section>
@@ -106,11 +106,12 @@
 <p>It runs from the SD card. Nothing is flashed to the MPC Sample, and the original Akai software is left untouched: remove the card and the MPC Sample starts as it came.</p>
 
 <h2>Installing and Starting</h2>
-<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.2L.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
+<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.2M.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
 <ol>
-  <li>Unzip it. Copy the <span class="lcd">autorun</span> folder inside to the top level of an SD card (FAT32 or exFAT), its name and files unchanged.</li>
+  <li>Unzip it. Copy both the <span class="lcd">autorun</span> folder and the file <span class="lcd">autorun.sh</span> to the top level of an SD card (FAT32 or exFAT), unchanged.</li>
+  <li>Akai firmware 1.4 and later: once, on the stock MPC Sample, press <span class="key">SHIFT + Pad 8</span> (MIDI Config) and turn on <strong>Dev Enhancements</strong>. At each start it then asks whether to run <span class="lcd">autorun.sh</span>: answer Yes. Firmware 1.3 needs neither.</li>
   <li>With the MPC Sample off, put the card in and turn it on. The MPC Sample starts as usual; a few seconds later the MPC 600 S takes over the screen. The title screen shows the version, then the main sequence page.</li>
-  <li>To go back to the stock MPC Sample, turn it off and take the card out. To update, replace the <span class="lcd">autorun</span> folder with the new one.</li>
+  <li>To go back to the stock MPC Sample, turn it off and take the card out. To update, replace <span class="lcd">autorun</span> and <span class="lcd">autorun.sh</span> with the new ones.</li>
 </ol>
 <p>The separate <em>Quick Start</em> guide has these steps in full, with what to check if it does not start.</p>
 <p>The OS keeps everything it saves in a folder named <span class="lcd">MPC600S</span> at the top of the card, outside the autorun package, so updating the OS never touches your work:</p>
@@ -262,7 +263,7 @@
   <li><strong>Loop</strong> on the main page sends the sequence back to a bar at the end, so you can keep recording pass after pass.</li>
   <li>Hold <span class="key">ERASE</span> and hold pads while recording or playing: those pads&rsquo; notes are erased as the sequence passes them. Let go to stop erasing.</li>
   <li>Hold <span class="key">NOTE REPEAT</span> while recording: the repeats or the arpeggio are recorded as notes (Chapter 5).</li>
-  <li>A note&rsquo;s length is how long you held the pad. With a sustain pedal set to it on MIDI Settings, the pedal holds notes on.</li>
+  <li>A note&rsquo;s length is how long you held the pad. With a sustain pedal set to it on MIDI Settings, the pedal holds notes on, pads with Note On too. If a pedal&rsquo;s release never arrives (a cable pulled out), press <span class="key">STOP</span> twice to lift it.</li>
 </ul>
 
 <h3>Recording Knobs and the Slider</h3>
@@ -497,7 +498,7 @@
 <h1 class="chapter" id="ch6"><small>Chapter 6</small>Editing Sequences</h1>
 
 <h2>Erase</h2>
-<p>While playing, hold <span class="key">ERASE</span> and press pads: those pads&rsquo; notes are erased as the sequence passes them. Hold several pads at once and each one&rsquo;s notes are erased; a pad let go keeps its notes from then on while the others go on erasing. Stopped, a tap of ERASE opens the Erase page: a sequence, a track (or all), a range of bars, and the pads to erase (none pressed is all). <span class="key">K1</span> picks the sequence and <span class="key">K2</span> the track (all the way left: every track), once each reaches the value shown. <span class="key">B1 &lt;Back&gt;</span> leaves, <span class="key">B3 &lt;Do It&gt;</span> erases.</p>
+<p>While playing, hold <span class="key">ERASE</span> and press pads: those pads&rsquo; notes are erased as the sequence passes them. Hold several pads at once and each one&rsquo;s notes are erased; a pad let go keeps its notes from then on while the others go on erasing. A pad pressed lightly counts here too, once it has been held a moment. Stopped, a tap of ERASE opens the Erase page: a sequence, a track (or all), a range of bars, and the pads to erase (none pressed is all). <span class="key">K1</span> picks the sequence and <span class="key">K2</span> the track (all the way left: every track), once each reaches the value shown. <span class="key">B1 &lt;Back&gt;</span> leaves, <span class="key">B3 &lt;Do It&gt;</span> erases.</p>
 <p><span class="key">B2 &lt;Clear Sq&gt;</span> makes the sequence shown exactly what a new sequence is, after asking (<span class="key">B1 &lt;No&gt;</span>, <span class="key">B3 &lt;Yes&gt;</span>): every track&rsquo;s events and recorded moves gone; its name, the tracks&rsquo; names, types, programs, channels, levels, pans, EQs and sends, the time signature and the loop as new; the tempo and length the <strong>Start BPM</strong> and <strong>Start Bars</strong> of Additional Settings. A playing sequence stops first. <span class="key">SHIFT + &minus;</span> undoes it.</p>
 
 <h2>Step Edit</h2>
@@ -1484,7 +1485,7 @@
   <li><strong>Button Lights</strong>: red (default), white, pink or off.</li>
   <li><strong>Pad Lights</strong>: light blue, red, white or off (default). Lit pads dim while pressed, more with pressure.</li>
   <li><strong>Pad Thresh</strong>: the lightest pad hit that counts, 1 to 60 (default 30; a setting saved at the old default of 12 is raised to 30). Raise it if pads play by themselves; lower it to play very softly. Pads played together all count, however hard each is played, and the data wheel and the buttons are never held back after a pad: a recording of the panel showed that pad hits do not move them, and that turning the wheel does not play pads. Turning a knob or moving the slider, or holding the wheel pushed in, presses on the panel: for 400 ms after a knob or the slider moves, and while the wheel is held down, pad hits lighter than velocity 80 are ignored, and so is a press of the wheel, B1&ndash;B3 or &minus;/+ within 80 ms after a knob moves. On the mixer pages, for 300 ms after a knob or the slider moves, the wheel does not pan and a pad does not pick another channel. A knob, slider or volume reading that jumps far from the last is ignored unless the next reading confirms it, so a stray reading cannot jump a setting. The main volume is stricter: a jump far from where it is must hold for a tenth of a second, over at least three more readings that agree, so a burst of stray readings cannot drop the volume (a real turn, however quick, comes in small steps and is taken at once).</li>
-  <li><strong>Screen</strong>: MPC3000 Blue (default), MPC60 Green, MPC1000 Green, MPC4000, MPC2000, Black/Red, Red/Black, Fairlight.</li>
+  <li><strong>Screen</strong>: MPC3000 Blue (default), MPC60 Green, MPC1000 Green, MPC4000, MPC2000, Black/Red, Red/Black, Fairlight, Black/White.</li>
   <li><strong>Layout</strong>: DEFAULT or 2000XL, the look of every page (below).</li>
   <li><strong>Sequencer Res</strong>: MPC 3000, MPC60, MPC 2000 (all 96 PPQN) or SP12 (24 PPQN). See Chapter 4.</li>
   <li><strong>USB Audio Out</strong>: OFF (default) or ON. The master mix goes to a computer over USB (below).</li>

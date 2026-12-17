@@ -118,6 +118,17 @@ int panel_pad_threshold(void) {
 // taken out.
 #define BUTTON_SHAKE_MS 80
 
+// Several pads pressed together with ERASE: some land far lighter than the Pad Threshold (3 to 29
+// in the capture, with three or more held), and that pad did not erase. How hard does not matter
+// there, so a light one counts once it has been down LIGHT_HOLD_MS. The panel shaking, or a hit
+// felt by the pad beside it, is over sooner (every light one in the capture: under 50 ms).
+#define LIGHT_HOLD_MS 60
+
+static void light_pad(struct input_dev *dev, int p, int value) {
+    if (!(dev->held >> IN_ERASE & 1)) return;
+    dev->light_ms[p] = msg_now(), dev->light_vel[p] = value;
+}
+
 static void pad_message(struct input_dev *dev, struct input *in, int kind, int note, int value) {
     int p = 0;
     while (p < 16 && INPUT_PAD_NOTE[p] != note) p++;
@@ -127,7 +138,7 @@ static void pad_message(struct input_dev *dev, struct input *in, int kind, int n
         return;
     }
     if (kind == 0x90 && value > 0 && value < pad_threshold) { // too light: noise, or a brush
-        if (dev) dev->light++;
+        if (dev) dev->light++, light_pad(dev, p, value);
         return;
     }
     // PAD BANK held: pads 1-8 jump to banks A-H, and play nothing; 9-16 do nothing.
@@ -151,9 +162,10 @@ static void pad_message(struct input_dev *dev, struct input *in, int kind, int n
         // hits meanwhile are that, not a press. (Turning the wheel is not: see above.)
         if (dev && value < CTL_GUARD_VEL && ((dev->knob_ms && now - dev->knob_ms < CTL_GUARD_MS) || (dev->held >> IN_ENCODER & 1))) {
             dev->rejected++;
+            light_pad(dev, p, value);
             return;
         }
-        if (dev) dev->pad_on_vel[p] = value;
+        if (dev) dev->pad_on_vel[p] = value, dev->light_ms[p] = 0;
         if (dev) dev->pad_down[p] = 1, dev->pad_on_ms[p] = now, dev->pad_hit_ms = now;
         in->pad_hit[p] = value, in->pad_down[p] = 1;
         in->pad_us[p] = msg_us ? msg_us : clock_us();
@@ -162,7 +174,7 @@ static void pad_message(struct input_dev *dev, struct input *in, int kind, int n
             dev->pad_eaten[p] = 0;
             return;
         }
-        if (dev) dev->pad_down[p] = 0;
+        if (dev) dev->pad_down[p] = 0, dev->light_ms[p] = 0;
         in->pad_release[p] = 1, in->pad_down[p] = 0;
     }
 }
@@ -285,6 +297,36 @@ static void button_message(struct input_dev *dev, struct input *in, int kind, in
         }
     }
     in->shift = (in->held >> IN_SHIFT) & 1;
+}
+
+int input_light_wait(const struct input_dev *dev) {
+    int wait = 0;
+    long long now = clock_ms();
+    for (int p = 0; p < 16; p++) {
+        if (!dev->light_ms[p]) continue;
+        long long left = dev->light_ms[p] + LIGHT_HOLD_MS - now;
+        int ms = left < 1 ? 1 : (int)left;
+        if (!wait || ms < wait) wait = ms;
+    }
+    return wait;
+}
+
+int input_light_pads(struct input_dev *dev, struct input *in) {
+    int got = 0;
+    long long now = clock_ms();
+    for (int p = 0; p < 16; p++) {
+        if (!dev->light_ms[p]) continue;
+        if (!(dev->held >> IN_ERASE & 1)) { // ERASE let go first: never a press
+            dev->light_ms[p] = 0;
+            continue;
+        }
+        if (now - dev->light_ms[p] < LIGHT_HOLD_MS || dev->pad_down[p]) continue;
+        in->pad_hit[p] = dev->light_vel[p], in->pad_down[p] = 1;
+        dev->pad_down[p] = 1, dev->pad_on_ms[p] = now, dev->pad_on_vel[p] = dev->light_vel[p];
+        dev->light_ms[p] = 0;
+        got = 1;
+    }
+    return got;
 }
 
 int input_late_releases(struct input_dev *dev, struct input *in) {
@@ -916,6 +958,7 @@ int panel_run(ui_frame frame, void *state) {
         input_begin(&in, &dev);
         int got = input_late_releases(&dev, &in); // a quick tap's release: a frame of its own, now
         if (!got && reader_waiting()) got = reader_take(&dev, &in); // left for this frame by a clash
+        if (input_light_pads(&dev, &in)) got = 1;
         while (!got) {
             int wait = 1000;
             if (wake > 0) {
@@ -927,6 +970,8 @@ int panel_run(ui_frame frame, void *state) {
             // frame does not read, as on the title page, must not spin).
             struct pollfd pfd[9] = {{.fd = rq.wake[0], .events = POLLIN}};
             int npfd = 1;
+            int light = input_light_wait(&dev); // a light pad held with ERASE: look again when it counts
+            if (light && light < wait) wait = light;
             if (extra_fds) {
                 long long since = clock_ms() - drawn;
                 if (since >= PANEL_EXTRA_MS) {
@@ -949,6 +994,7 @@ int panel_run(ui_frame frame, void *state) {
                 }
                 if (reader_take(&dev, &in)) got = 1;
             }
+            if (input_light_pads(&dev, &in)) got = 1;
             if (wake > 0 && clock_ms() >= drawn + wake) got = 1; // asked for: a frame with no input
         }
         if (stop) break;

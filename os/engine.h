@@ -181,6 +181,9 @@ struct engine_log {
 struct engine {
     struct event ring[ENGINE_RING];
     atomic_uint head, tail; // head: UI thread writes. tail: audio thread writes.
+    int offline;            // no audio thread yet (power-on, Autoload): a full ring is taken in by the sender itself
+    int stuck;              // the UI thread's: the ring stayed full a quarter second, at this tail (no audio running)
+    unsigned stuck_tail;
     struct voice voice[ENGINE_VOICES];
     uint32_t age;
     atomic_uint retire_ack;

@@ -172,6 +172,7 @@ int main(int argc, char **argv) {
     }
     mlockall(MCL_CURRENT | MCL_FUTURE); // a page fault would be an audible dropout
     engine_init(&engine);
+    engine.offline = 1; // until the audio starts: a project loaded at power-on sends more than the ring holds
     os_init(&os, &engine);
     load_clicks();
     // Settings live in MPC600S at the top of the card, outside autorun, so an update keeps them.
@@ -196,6 +197,7 @@ int main(int argc, char **argv) {
     }
     prefs_apply(&os); // the lights and screen as set (after the LED style hook below too)
     alsa_out_set_master(&os.master); // Master Effects, the last stage
+    engine.offline = 0;
     int failed = alsa_out_start(&engine, &os.main_gain, &os.rec, audio_status, sizeof audio_status);
     log_line(failed ? "audio failed:" : "audio started:");
     log_line(audio_status);

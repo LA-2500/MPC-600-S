@@ -42,6 +42,7 @@ static const struct {
     {"BLACK/RED", 0x000000, 0xff2a1a},
     {"RED/BLACK", 0xd42a1e, 0x000000},
     {"FAIRLIGHT", 0x000000, 0x36ff6a},     // green on black
+    {"BLACK/WHITE", 0x000000, 0xffffff},   // white on black
 };
 
 const char *lcd_scheme_name(int i) {

@@ -9,7 +9,7 @@ extern uint32_t lcd_bg, lcd_fg;
 #define LCD_FG lcd_fg
 // The colour schemes: background and characters.
 enum { SCREEN_MPC3000, SCREEN_MPC60, SCREEN_MPC1000, SCREEN_MPC2000, SCREEN_MPC2000_AGED, SCREEN_BLACK_RED,
-       SCREEN_RED_BLACK, SCREEN_FAIRLIGHT, SCREEN_SCHEMES };
+       SCREEN_RED_BLACK, SCREEN_FAIRLIGHT, SCREEN_BLACK_WHITE, SCREEN_SCHEMES };
 const char *lcd_scheme_name(int i);
 void lcd_set_scheme(int i);
 // The look a page is drawn in: the MPC's (the scheme chosen), or the ASR-10's purple LCD module,
