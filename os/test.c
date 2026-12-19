@@ -8393,6 +8393,22 @@ static void test_bank_jump(void) {
     CHECK(!input_down(&in, IN_PAD_BANK) && dev.ghosts == 0); // no step after the jump
     input_begin(&in, &dev), input_push(&dev, &in, pad2_on);
     CHECK(in.pad_hit[1] == 100 && !in.bank_jump); // PAD BANK let go: a pad again
+    // ...and its release is a pad's again. It was not (#73, to 2.2M): the jump's own release, sent by
+    // the panel as 0x89, left the pad marked, and each release after it was dropped until a restart,
+    // so a Note On pad played its whole sample.
+    input_begin(&in, &dev), input_push(&dev, &in, pad2_off);
+    CHECK(in.pad_release[1] && !in.pad_down[1] && !dev.pad_down[1]);
+    // The jump's release never seen: the next press is a press all the same, and so is its release.
+    input_begin(&in, &dev), input_push(&dev, &in, bank_on), input_push(&dev, &in, pad2_on), input_push(&dev, &in, bank_off);
+    input_begin(&in, &dev), input_push(&dev, &in, pad2_on);
+    CHECK(in.pad_hit[1] == 100);
+    input_begin(&in, &dev), input_push(&dev, &in, pad2_off);
+    CHECK(in.pad_release[1] && !dev.pad_down[1]);
+    // A pad already playing, sent again with PAD BANK down: its note still ends.
+    input_begin(&in, &dev), input_push(&dev, &in, pad2_on), input_push(&dev, &in, bank_on), input_push(&dev, &in, pad2_on);
+    input_begin(&in, &dev), input_push(&dev, &in, pad2_off);
+    CHECK(in.pad_release[1] && !dev.pad_down[1]);
+    input_begin(&in, &dev), input_push(&dev, &in, bank_off);
     // The OS: to the bank
     seq_fresh();
     struct input f = blank();
@@ -10811,6 +10827,66 @@ static void test_warp(const char *shot_dir) {
     for (int i = 0; i < 40; i++) render(128);
 }
 
+static int status_red, status_green, status_blue;
+static void status_led(int pad, long long ms) { // one frame at `ms`, and that pad's light
+    struct ui u = {.px = px, .now_ms = ms, .track_led = -1};
+    struct input in = blank();
+    os_frame(&u, &in, &os);
+    status_red = status_green = status_blue = -1;
+    for (int i = 0; i < u.nled; i++)
+        if (u.led[i].index == pad) status_red = u.led[i].r, status_green = u.led[i].g, status_blue = u.led[i].b;
+}
+
+static void test_status_lights(void) {
+    seq_fresh();
+    load_pad(0), load_pad(1);
+    CHECK(!os.sample_lights); // OFF to start
+    os.sample_lights = 1, os.bank = 0, os.selected = 0, os.screen = OS_MAIN;
+    for (int i = 0; i < 2000; i++) render(128); // anything still sounding ends
+    long long t = os.start_ms + 100000;
+    status_led(0, t);
+    CHECK(status_red == 40 && status_blue == 127); // selected: bright
+    status_led(1, t);
+    CHECK(status_blue > 0 && status_blue < 40);    // a sound: dim
+    status_led(9, t);
+    CHECK(status_red == 0 && status_green == 0 && status_blue == 0); // empty: dark
+    engine_play_pad(&e, os_pad_slot(&os, 1), 100, 0); // as the sequencer plays it
+    render(128);
+    status_led(1, t + 10);
+    CHECK(status_red == 127 && status_blue == 127); // flashes
+    status_led(1, t + 110);
+    CHECK(status_red < 40);
+    status_led(0, t + 110);
+    CHECK(status_red == 40 && status_blue == 127); // the others as they were
+    for (int i = 0; i < 4000; i++) render(128);
+    status_led(1, t + 5000);
+    CHECK(status_red < 40 && status_blue > 0); // over: dim again
+    os.screen = OS_MUTE, os.mute_type = MUTE_TRACK;
+    struct seq_sequence *q = &os.seq.sequence[os.seq.current];
+    q->track[2].mute = 1;
+    status_led(2, t + 6000);
+    CHECK(status_red == 127 && status_green == 0);
+    q->track[2].mute = 0, q->track[2].solo = 1;
+    status_led(2, t + 6100);
+    CHECK(status_red == 0 && status_green > 0);
+    q->track[2].solo = 0;
+    os.screen = OS_MAIN;
+    char line[400]; // saved and read back; settings saved before it: OFF
+    prefs_save_line(&os, line, sizeof line);
+    os.sample_lights = 0;
+    prefs_load_line(&os, line);
+    CHECK(os.sample_lights == 1);
+    *strrchr(line, ',') = 0; // (Zoomed Wave's)
+    *strrchr(line, ',') = 0;
+    prefs_load_line(&os, line);
+    CHECK(os.sample_lights == 0);
+    struct ui u = {.px = px, .now_ms = t + 7000, .track_led = -1}; // OFF again: every pad dark
+    struct input in = blank();
+    os_frame(&u, &in, &os);
+    CHECK(u.nled == 16 && u.led[0].r == 0 && u.led[0].b == 0);
+    seq_fresh();
+}
+
 static void test_prefs(const char *shot_dir) {
     seq_fresh();
     CHECK(os.button_lights == BUTTON_RED && os.pad_lights == PAD_LIGHT_OFF && os.led_style == 1 && lcd_bg == 0x408cfa);
@@ -11047,6 +11123,40 @@ static void test_disk(const char *shot_dir) {
     in.pad_hit[15] = 100, in.shift = 1, in.held = 1u << IN_SHIFT;
     frame(&in);
     CHECK(os.screen == OS_DISK && os.disk_mode == DISK_SAVE && os.disk_type == DISK_PROJECT && os.disk_name[0]);
+    { // Wheel Turn on Save/Load. VALUE: SHIFT + turn moves between the fields and changes nothing.
+        char was[64];
+        snprintf(was, sizeof was, "%s", os.disk_name);
+        int from = os.disk_cursor;
+        struct input w = blank();
+        for (int i = 0; i < 20; i++) { // once round and more, over every field, Name too
+            w.encoder = 1, w.shift = 1, w.held = 1u << IN_SHIFT;
+            frame(&w);
+        }
+        CHECK(os.disk_mode == DISK_SAVE && os.disk_type == DISK_PROJECT && !strcmp(os.disk_name, was));
+        os.disk_cursor = 0; // Mode
+        frame(&w);
+        CHECK(os.disk_cursor == 1); // Type
+        w.encoder = -1;
+        frame(&w);
+        CHECK(os.disk_cursor == 0 && os.disk_mode == DISK_SAVE);
+        os.wheel_fields = 1; // FIELD: the turn alone moves, SHIFT + turn is the value
+        w = blank(), w.encoder = 1;
+        frame(&w);
+        CHECK(os.disk_cursor == 1 && os.disk_mode == DISK_SAVE && os.disk_type == DISK_PROJECT);
+        tap(IN_B1); // <New Dir>: every turn is the letter's
+        int name = os.disk_cursor;
+        CHECK(os.disk_newdir && !strcmp(os.disk_name, "FOLDER"));
+        frame(&w);
+        CHECK(os.disk_cursor == name && os.disk_name[0] != 'F');
+        tap(IN_B1); // <Cancel>
+        CHECK(!os.disk_newdir && !strcmp(os.disk_name, was));
+        os.wheel_fields = 0;
+        os.disk_cursor = 0;
+        frame(&w); // VALUE, the turn alone: the value
+        CHECK(os.disk_cursor == 0 && os.disk_mode != DISK_SAVE);
+        disk_open(&os, DISK_SAVE, DISK_PROJECT);
+        os.disk_cursor = from;
+    }
     if (shot_dir) write_shot(shot_dir, "disk_save");
     snprintf(os.disk_name, sizeof os.disk_name, "MYSONG");
     tap(IN_B3); // <Save>
@@ -11401,6 +11511,35 @@ static void test_zoomed_knobs(void) {
     in.knob[0] = 63;
     frame(&in);
     CHECK(os.pads[0].p.start == 10086);
+}
+
+// Zoomed Wave: CENTER has the point being set in the middle; LEFT the start at the left edge, or the
+// end just inside the right edge while an end out of reach is being set.
+static void test_zoomed_wave(const char *shot_dir) {
+    seq_fresh();
+    CHECK(!os.wave_left); // CENTER to start
+    CHECK(os_wave_from(&os, 10000, 30000, 0, 4000) == 8000 && os_wave_from(&os, 10000, 30000, 1, 4000) == 28000);
+    os.wave_left = 1;
+    CHECK(os_wave_from(&os, 10000, 30000, 0, 4000) == 10000 && os_wave_from(&os, 0, 30000, 0, 4000) == 0);
+    CHECK(os_wave_from(&os, 10000, 12000, 1, 4000) == 10000); // the end in sight: nothing moves
+    int64_t w0 = os_wave_from(&os, 10000, 30000, 1, 4000);
+    CHECK(w0 < 30000 && w0 + 4000 > 30000 && w0 + 3900 < 30000);
+    char line[400]; // saved and read back; settings saved before it: CENTER
+    prefs_save_line(&os, line, sizeof line);
+    os.wave_left = 0;
+    prefs_load_line(&os, line);
+    CHECK(os.wave_left == 1);
+    load_pad(0);
+    os.screen = OS_SAMPLE, os.selected = 0, os.page = PAGE_TRIM, os.zoom = 2;
+    os.pads[0].p.start = 10000, os.pads[0].p.end = 16000;
+    struct input in = blank();
+    frame(&in);
+    if (shot_dir) write_shot(shot_dir, "zoom_left");
+    os.zoom = 0;
+    *strrchr(line, ',') = 0;
+    prefs_load_line(&os, line);
+    CHECK(os.wave_left == 0);
+    seq_fresh();
 }
 
 static void test_s600_automation(void) {
@@ -12428,6 +12567,7 @@ int main(int argc, char **argv) {
     test_purge_unused();
     test_disk_type_order();
     test_bank_jump();
+    test_status_lights();
     test_stereo_enhancer();
     test_knob_fx_padding();
     test_levels_s600_no_held();
@@ -12466,6 +12606,7 @@ int main(int argc, char **argv) {
     test_now_seek();
     test_v22a(argc > 1 ? argv[1] : 0);
     test_zoomed_knobs();
+    test_zoomed_wave(argc > 1 ? argv[1] : 0);
     test_loop_in_sequence();
     test_swing_tables();
     test_prefs(argc > 1 ? argv[1] : 0);

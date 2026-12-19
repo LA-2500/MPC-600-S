@@ -194,6 +194,7 @@ struct engine {
     } retired[ENGINE_RETIRE_MAX];
     atomic_uchar playing[ENGINE_SLOTS];
     atomic_int play_pos[ENGINE_SLOTS]; // each pad's newest voice: where it is in its sound (frames), -1 none (the screens' playhead)
+    atomic_uint hits[ENGINE_SLOTS]; // notes each pad has started, live or from the sequencer (the pad lights)
     atomic_int voices;
     _Atomic float peak_l, peak_r;
     // The audio thread's copy of every pad, kept current by EV_SET_PAD and EV_UPDATE,

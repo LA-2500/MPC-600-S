@@ -1965,15 +1965,25 @@ static void column_peaks(const struct sample *sm, int64_t a, int64_t b, int *lo,
 }
 
 // Which point the zoomed view follows: the one that moved last (start or end), else the one the
-// cursor is on. Remembered between frames.
-static int64_t follow_point(int64_t a, int64_t b, int cursor_on_b) {
+// cursor is on. Remembered between frames. 1 for the end.
+static int follow_point(int64_t a, int64_t b, int cursor_on_b) {
     static int64_t last_a = -1, last_b = -1;
     static int on_b;
     if (last_a >= 0 && a != last_a) on_b = 0;
     else if (last_b >= 0 && b != last_b) on_b = 1;
     else if (last_a < 0) on_b = cursor_on_b;
     last_a = a, last_b = b;
-    return on_b ? b : a;
+    return on_b;
+}
+
+// The first frame a zoomed view `width` wide shows (Zoomed Wave, Additional Settings). CENTER: the
+// point being set, start or end, in the middle, even near the ends of the sound. LEFT: the start at
+// the left edge; while the end is being set and is further off than the view reaches, the view
+// moves on just enough to keep the end at its right edge.
+int64_t os_wave_from(const struct os *s, int64_t start, int64_t end, int on_end, int64_t width) {
+    if (!s->wave_left) return (on_end ? end : start) - width / 2;
+    int64_t reach = width - width * 4 / OS_WAVE_W; // a little short of the edge, so the end's marker shows
+    return on_end && end - start > reach ? end - reach : start;
 }
 
 // Where the selected pad's sound is playing now (its drum or its S600 note), or -1.
@@ -1993,10 +2003,10 @@ void os_draw_playhead(struct ui *u, int x, int top, int h) {
 }
 
 // Frames [a, b) are drawn solid, the rest dotted, with solid markers at a and b and a dashed
-// one at `dashed` (or none when it is negative). Zoomed in, the view centres on `focus`. The
+// one at `dashed` (or none when it is negative). Zoomed in, the view goes by os_wave_from. The
 // pad's sound playing: a solid line where it is.
 static void draw_wave(struct ui *u, const struct os *s, const struct os_pad *pad, int64_t a, int64_t b,
-                      int64_t focus, int64_t dashed) {
+                      int on_end, int64_t dashed) {
     if (!pad->s) {
         lcd_center(u, 6, "Empty pad");
         lcd_center(u, 8, "SAMPLE SELECT: WAV, SND");
@@ -2007,8 +2017,7 @@ static void draw_wave(struct ui *u, const struct os *s, const struct os_pad *pad
     int64_t width = frames >> s->zoom;
     if (width < OS_WAVE_W / 2) width = OS_WAVE_W / 2;
     if (width > frames) width = frames;
-    int64_t w0 = focus - width / 2; // zoomed, the point stays in the middle, even near the ends
-    if (width == frames) w0 = 0;
+    int64_t w0 = width == frames ? 0 : os_wave_from(s, a, b, on_end, width);
 #define XPOS(f) ((int)(((int64_t)(f) - w0) * OS_WAVE_W / width))
     int start_x = XPOS(a), end_x = XPOS(b);
     for (int x = 0; x < OS_WAVE_W; x += 2) {

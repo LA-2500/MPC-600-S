@@ -70,7 +70,7 @@
   <div class="line">MIDI PRODUCTION CENTER</div>
   <div class="rule"></div>
   <div class="model">MPC 600 S</div>
-  <div class="ver">LA Version 2.2M &middot; for the Akai MPC Sample</div>
+  <div class="ver">LA Version 2.3 &middot; for the Akai MPC Sample</div>
   <div class="book">Operator&rsquo;s Manual</div>
   <div class="by">Copyright 1987&ndash;2027</div>
 </section>
@@ -106,7 +106,7 @@
 <p>It runs from the SD card. Nothing is flashed to the MPC Sample, and the original Akai software is left untouched: remove the card and the MPC Sample starts as it came.</p>
 
 <h2>Installing and Starting</h2>
-<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.2M.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
+<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.3.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
 <ol>
   <li>Unzip it. Copy both the <span class="lcd">autorun</span> folder and the file <span class="lcd">autorun.sh</span> to the top level of an SD card (FAT32 or exFAT), unchanged.</li>
   <li>Akai firmware 1.4 and later: once, on the stock MPC Sample, press <span class="key">SHIFT + Pad 8</span> (MIDI Config) and turn on <strong>Dev Enhancements</strong>. At each start it then asks whether to run <span class="lcd">autorun.sh</span>: answer Yes. Firmware 1.3 needs neither.</li>
@@ -145,7 +145,7 @@
 </table>
 <h3>Knobs and the Slider Catch Up</h3>
 <p>The knobs and slider are absolute: each has a position. When you turn one, it does not change the value until it reaches the value&rsquo;s own position; from there it takes over. Nothing jumps when you first touch a control. This is <strong>Knob Mode</strong> CATCH, the way it starts; Additional Settings (Chapter 16) also has <strong>JUMP</strong>, where the value goes straight to the knob, and <strong>SCALE</strong>, where the value moves from where it is, in step with the knob, so the two meet at the ends of its travel.</p>
-<p>Zoomed in on a waveform (hold <span class="key">SAMPLE</span> and press <span class="key">B1</span> or <span class="key">B2</span>), the Zone and Loop point knobs change behaviour: they move the point from where it is, in fine steps of 1/127 of what is on screen. The zoomed view follows the point you moved last (Start or End, Loop St or Loop End) and keeps it in the middle of the screen, even at the very beginning or end of the sound, where the view runs on past it.</p>
+<p>Zoomed in on a waveform (hold <span class="key">SAMPLE</span> and press <span class="key">B1</span> or <span class="key">B2</span>), the Zone and Loop point knobs change behaviour: they move the point from where it is, in fine steps of 1/127 of what is on screen. The zoomed view follows the point you moved last (Start or End, Loop St or Loop End) and keeps it in the middle of the screen, even at the very beginning or end of the sound, where the view runs on past it. To keep the start at the left edge instead, set <strong>Zoomed Wave</strong> to <span class="lcd">LEFT</span> on Additional Settings.</p>
 <h3>Page Buttons Count a Whole Press</h3>
 <p>The buttons that open pages (<span class="key">KNOB FX</span>, <span class="key">PAD FX</span>, <span class="key">MUTE</span>, <span class="key">LEVELS</span>, <span class="key">LOOP</span>, <span class="key">CHOP</span>, <span class="key">SAMPLE SELECT</span>, <span class="key">SEQ</span>, <span class="key">SAMPLE REC</span> and <span class="key">PAD BANK</span>) act when the button comes back up, and only after a whole press: down, then up, held between 12 ms and 4 seconds. The panel can send a button message nobody pressed; a lone one is ignored, so pages do not open by themselves. Anywhere, a release with no press before it is ignored, and a tap of <span class="key">ERASE</span> shorter than 12 ms (quicker than a finger) does not open the Erase page. Buttons that are held or keep time (<span class="key">SHIFT</span>, <span class="key">SAMPLE</span>, <span class="key">ERASE</span> held with pads, <span class="key">NOTE REPEAT</span>, <span class="key">B1</span>&ndash;<span class="key">B3</span>, <span class="key">&minus;</span>/<span class="key">+</span> and the transport) still act the moment they are pressed.</p>
 <h3>Pressing a Page&rsquo;s Button Again</h3>
@@ -1024,7 +1024,7 @@
   <tr><td>Wheel</td><td>Moves Start or End a millisecond a click; with <span class="key">SHIFT</span>, 10</td></tr>
   <tr><td><span class="key">B1 &lt;Delete&gt;</span></td><td>Takes the zone&rsquo;s start out: it joins the zone before</td></tr>
   <tr><td><span class="key">B2 &lt;Insert&gt;</span></td><td>Splits the zone in two at its middle; the new zone is picked, ready to move</td></tr>
-  <tr><td><span class="key">SHIFT + B1</span> / <span class="key">SHIFT + B2</span></td><td>Zoom in / out (x2 a press, shown by the pad&rsquo;s name), centred on the Start or End the cursor is on; zoomed, <span class="key">K1</span> and <span class="key">K2</span> turn finer, a 127th of the view a step</td></tr>
+  <tr><td><span class="key">SHIFT + B1</span> / <span class="key">SHIFT + B2</span></td><td>Zoom in / out (x2 a press, shown by the pad&rsquo;s name), centred on the Start or End the cursor is on (or with the zone&rsquo;s start at the left: Zoomed Wave, Additional Settings); zoomed, <span class="key">K1</span> and <span class="key">K2</span> turn finer, a 127th of the view a step</td></tr>
   <tr><td><span class="key">B3 &lt;Done&gt;</span></td><td>Back to where they go</td></tr>
 </table>
 <p>The knobs catch up, as everywhere: each takes over once it reaches where the point is.</p>
@@ -1484,9 +1484,11 @@
 <ul>
   <li><strong>Button Lights</strong>: red (default), white, pink or off.</li>
   <li><strong>Pad Lights</strong>: light blue, red, white or off (default). Lit pads dim while pressed, more with pressure.</li>
+  <li><strong>Lights to Sample</strong>: OFF (default) or ON. ON, the pad lights show what each pad holds and is doing, in the Pad Lights colour (light blue when that is off): an empty pad is dark, a pad with a sound is dim, the selected pad is bright (empty or not), and a pad flashes while it sounds, played by hand or by the sequence. With 16 Levels on, the pads you hold light up. On the Track Mute page the pads show what they control: green is heard, red is muted, dim red is silenced by a solo, dark is unused; with Type SEQUENCE the sequence playing is bright, the one queued flashes and the others in use are dim.</li>
   <li><strong>Pad Thresh</strong>: the lightest pad hit that counts, 1 to 60 (default 30; a setting saved at the old default of 12 is raised to 30). Raise it if pads play by themselves; lower it to play very softly. Pads played together all count, however hard each is played, and the data wheel and the buttons are never held back after a pad: a recording of the panel showed that pad hits do not move them, and that turning the wheel does not play pads. Turning a knob or moving the slider, or holding the wheel pushed in, presses on the panel: for 400 ms after a knob or the slider moves, and while the wheel is held down, pad hits lighter than velocity 80 are ignored, and so is a press of the wheel, B1&ndash;B3 or &minus;/+ within 80 ms after a knob moves. On the mixer pages, for 300 ms after a knob or the slider moves, the wheel does not pan and a pad does not pick another channel. A knob, slider or volume reading that jumps far from the last is ignored unless the next reading confirms it, so a stray reading cannot jump a setting. The main volume is stricter: a jump far from where it is must hold for a tenth of a second, over at least three more readings that agree, so a burst of stray readings cannot drop the volume (a real turn, however quick, comes in small steps and is taken at once).</li>
   <li><strong>Screen</strong>: MPC3000 Blue (default), MPC60 Green, MPC1000 Green, MPC4000, MPC2000, Black/Red, Red/Black, Fairlight, Black/White.</li>
   <li><strong>Layout</strong>: DEFAULT or 2000XL, the look of every page (below).</li>
+  <li><strong>Zoomed Wave</strong>: where a zoomed waveform sits on Trim, the Loop page and Edit Zones. <span class="lcd">CENTER</span> (default) keeps the point you are moving in the middle. <span class="lcd">LEFT</span> keeps the start (Loop St on the Loop page) at the left edge; while you move an end that is further away than the screen shows, the view moves along to keep the end at the right edge.</li>
   <li><strong>Sequencer Res</strong>: MPC 3000, MPC60, MPC 2000 (all 96 PPQN) or SP12 (24 PPQN). See Chapter 4.</li>
   <li><strong>USB Audio Out</strong>: OFF (default) or ON. The master mix goes to a computer over USB (below).</li>
   <li><strong>Start BPM</strong>: the tempo every sequence has at power-on (default 120.0; <span class="key">&minus;</span> and <span class="key">+</span> in tenths).</li>

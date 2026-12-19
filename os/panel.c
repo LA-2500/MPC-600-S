@@ -147,12 +147,8 @@ static void pad_message(struct input_dev *dev, struct input *in, int kind, int n
         dev->pad_eaten[p] = 1;
         return;
     }
-    if (dev && dev->pad_eaten[p] && kind != 0x90) return; // its pressure
-    if (dev && dev->pad_eaten[p] && kind == 0x90 && value == 0) {
-        dev->pad_eaten[p] = 0;
-        return;
-    }
     if (kind == 0x90 && value > 0) { // pressed
+        if (dev) dev->pad_eaten[p] = 0; // a jump whose release was never seen is over
         long long now = msg_now();
         if (dev && dev->pad_down[p] && now - dev->pad_on_ms[p] < 100) { // sent again, still held
             dev->pad_bounces++;
@@ -172,7 +168,7 @@ static void pad_message(struct input_dev *dev, struct input *in, int kind, int n
     } else if (kind == 0x80 || (kind == 0x90 && value == 0)) {
         if (dev && dev->pad_eaten[p]) { // the release of a pad pressed for a bank jump
             dev->pad_eaten[p] = 0;
-            return;
+            if (!dev->pad_down[p]) return; // (a note it was already holding still ends)
         }
         if (dev) dev->pad_down[p] = 0, dev->light_ms[p] = 0;
         in->pad_release[p] = 1, in->pad_down[p] = 0;

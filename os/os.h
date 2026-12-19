@@ -18,8 +18,8 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.2M"
-#define OS_VERSION "LA Version " OS_NUMBER " (12/16/26)" // 26 columns: a four-digit year will not fit
+#define OS_NUMBER "2.3"
+#define OS_VERSION "LA Version " OS_NUMBER " (12/19/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
 #define OS_POWER_FORCE_MS 15000 // if an orderly shutdown has not finished by then, cut the power
@@ -514,6 +514,11 @@ struct os {
     int rate_edit;                // SET's number being changed with the wheel (pushed in)
     int pad_level[16];            // how hard each pad is pressed now (0 up), for the pad lights
     int pads_lit;
+    int wave_left;                // Zoomed Wave (Additional Settings): the start at the left edge, not the point moved in the middle
+    int sample_lights;           // Lights to Sample (Additional Settings): the pads show their sounds, over Pad Lights
+    int light_slot[16];          // for it: 1 + the engine slot each pad showed last (0 none),
+    unsigned light_hits[16];     // its note count then,
+    uint32_t light_ms[16];       // and when its last note started: the flash is timed from it
     // Save/Load (Shift + Pad 16).
     const char *data_dir;         // MPC600S on the card, or NULL (tests point it at a folder)
     int disk_mode, disk_type, disk_which, disk_cursor, disk_return, disk_pos, disk_file, disk_nfiles;
@@ -758,6 +763,7 @@ void prefs_open(struct os *s);
 void prefs_frame(struct os *s, struct ui *u, const struct input *in);
 void prefs_apply(struct os *s);
 void prefs_pad_lights(struct os *s, struct ui *u);
+int64_t os_wave_from(const struct os *s, int64_t start, int64_t end, int on_end, int64_t width);
 void prefs_save_line(const struct os *s, char *b, size_t n);
 void prefs_load_line(struct os *s, const char *line);
 void prefs_startup(struct os *s); // at power-on: Start BPM, TC and Swing into the sequencer

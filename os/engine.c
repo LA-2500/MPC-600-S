@@ -445,6 +445,10 @@ static int keymap_note(const struct engine *e, const struct event *ev, struct ev
     return 1;
 }
 
+static void count_hit(struct engine *e, int pad, const struct voice *v) {
+    if (v && pad >= 0 && pad < ENGINE_SLOTS) atomic_fetch_add_explicit(&e->hits[pad], 1u, memory_order_relaxed);
+}
+
 // A pad, and the pad set as its Also Play, together. Only one step, so two pads that name
 // each other cannot set each other off forever.
 static void note_on(struct engine *e, const struct event *ev, int offset) {
@@ -455,6 +459,7 @@ static void note_on(struct engine *e, const struct event *ev, int offset) {
         ev = &multi;
     }
     struct voice *first = start_voice(e, ev, offset, 0);
+    count_hit(e, ev->pad, first);
     elog(e, ev->restart ? ELOG_SEQ_ON : ELOG_LIVE_ON, ev->pad, ev->key, first ? (int)(first - e->voice) : -1, offset);
     if (first && ev->p.synth && ev->p.layers == 2 && ev->s2) { // the S600's second layer
         struct event two = *ev;
@@ -471,6 +476,7 @@ static void note_on(struct engine *e, const struct event *ev, int offset) {
     struct voice *v = start_voice(e, &other, offset, 0);
     // It ends with the note that started it: an S600 sound holds until released, and nothing
     // else would release the other pad's voice.
+    count_hit(e, also, v);
     if (v) v->also_of = ev->pad + 1, v->also_key = ev->key;
 }
 

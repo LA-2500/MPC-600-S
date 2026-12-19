@@ -432,8 +432,8 @@ static const char *label(int f) {
     return l[f];
 }
 
-// Edit Zones' view: the frames shown, from *w0 over *width; zoomed, centred on the point the
-// cursor is on (Start or End), even near the ends. Elsewhere the whole sound.
+// Edit Zones' view: the frames shown, from *w0 over *width; zoomed, placed by the
+// point the cursor is on (Start or End; see os_wave_from). Elsewhere the whole sound.
 static void view(const struct os *s, const struct sample *sm, int64_t *w0, int64_t *width) {
     int64_t frames = sm->frames, w = frames;
     *w0 = 0;
@@ -442,8 +442,7 @@ static void view(const struct os *s, const struct sample *sm, int64_t *w0, int64
         if (w < OS_WAVE_W / 2) w = OS_WAVE_W / 2;
         if (w > frames) w = frames;
         int c = s->zone_cur < s->zone_count ? s->zone_cur : 0;
-        int64_t focus = s->cursor_zones == 2 ? zone_end(s, c) : s->zone_start[c];
-        if (w < frames) *w0 = focus - w / 2;
+        if (w < frames) *w0 = os_wave_from(s, s->zone_start[c], zone_end(s, c), s->cursor_zones == 2, w);
     }
     *width = w;
 }

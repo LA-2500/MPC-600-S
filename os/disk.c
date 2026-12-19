@@ -2503,12 +2503,17 @@ static void disk_frame_in(struct os *s, struct ui *u, const struct input *in) {
     }
     // The cursor, over the fields shown.
     if (!field_shown(s, s->disk_cursor)) s->disk_cursor = DF_MODE;
-    if (in->encoder_press)
+    // The push, or the turn as Wheel Turn says (VALUE: SHIFT + turn; FIELD: the turn). While a name is
+    // asked for (Rename, New Dir) every turn is the letter's, as on the other naming pages.
+    int naming = s->disk_renaming || s->disk_newdir;
+    int step = naming && !in->encoder_press ? 0 : os_wheel_moves(s, in);
+    int turn = naming ? in->encoder : os_wheel_value(s, in);
+    if (step)
         for (int g = 0; g < DF_FIELDS; g++) {
-            s->disk_cursor = (s->disk_cursor + (in->shift ? DF_FIELDS - 1 : 1)) % DF_FIELDS;
+            s->disk_cursor = (s->disk_cursor + (step < 0 ? DF_FIELDS - 1 : 1)) % DF_FIELDS;
             if (field_shown(s, s->disk_cursor)) break;
         }
-    int d = in->encoder, pm = input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    int d = turn, pm = input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (s->disk_cursor != DF_NAME) d += pm;
     if (d || pm || (s->disk_cursor == DF_NAME && input_down(in, IN_ERASE))) {
         switch (s->disk_cursor) {
@@ -2552,10 +2557,10 @@ static void disk_frame_in(struct os *s, struct ui *u, const struct input *in) {
             s->disk_pos = clampi(s->disk_pos + pm, 0, NAME_MAX_LEN - 1);
             int len = (int)strlen(s->disk_name);
             while (len <= s->disk_pos) s->disk_name[len++] = ' ', s->disk_name[len] = 0;
-            if (in->encoder) {
+            if (turn) {
                 const char *at = strchr(CHARS, s->disk_name[s->disk_pos]);
                 int i = at ? (int)(at - CHARS) : 0, n = (int)strlen(CHARS);
-                s->disk_name[s->disk_pos] = CHARS[((i + in->encoder) % n + n) % n];
+                s->disk_name[s->disk_pos] = CHARS[((i + turn) % n + n) % n];
             }
             break;
         }
