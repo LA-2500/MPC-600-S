@@ -208,19 +208,19 @@ void step_frame(struct os *s, struct ui *u, const struct input *in) {
         s->step_armed = 0;
         audition(s);
     }
-    if (in->encoder_press) {
-        s->cursor_step = (s->cursor_step + (in->shift ? fields - 1 : 1)) % (fields > 0 ? fields : 1);
+    if (os_wheel_moves(s, in)) { // the push, or the turn as Wheel Turn says
+        s->cursor_step = os_cursor_step(s, in, s->cursor_step, fields);
         s->step_armed = 0;
     }
-    int d = in->encoder;
+    int d = os_wheel_value(s, in);
     if (d && s->cursor_step >= P_EVENTS && !s->step_armed) os_undo_save(s, "Step Edit"), s->step_armed = 1;
     pthread_mutex_lock(&sq->lock);
     n = at_now(s, k, idx, EV_ROWS);
     fields = P_EVENTS + n * 3;
     if (s->cursor_step >= fields) s->cursor_step = fields - 1;
     if (d) {
-        if (s->cursor_step == P_NOW) { // the wheel steps Now too; with Shift, a tick at a time
-            long t = (long)s->step_tick + (long)d * (in->shift ? 1 : step);
+        if (s->cursor_step == P_NOW) { // the wheel steps Now too (a tick at a time: the Grid, SHIFT + wheel)
+            long t = (long)s->step_tick + (long)d * step;
             s->step_tick = (uint32_t)clampi((int)t, 0, len - 1);
         } else if (s->cursor_step == P_STEP) {
             sq->tc = clampi(sq->tc + d, 0, TC_COUNT - 1);
@@ -230,7 +230,7 @@ void step_frame(struct os *s, struct ui *u, const struct input *in) {
             switch ((s->cursor_step - P_EVENTS) % 3) {
             case 0: nt->note = (uint8_t)clampi(nt->note + d, 0, 127); break;
             case 1: nt->vel = (uint8_t)clampi(nt->vel + d, 1, 127); break;
-            default: nt->dur = (uint16_t)clampi(nt->dur + d * (in->shift ? 1 : step / 4 > 0 ? step / 4 : 1), 1, 65535); break;
+            default: nt->dur = (uint16_t)clampi(nt->dur + d * (step / 4 > 0 ? step / 4 : 1), 1, 65535); break;
             }
         }
     }

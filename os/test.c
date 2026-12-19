@@ -10547,6 +10547,36 @@ static void test_step_edit(const char *shot_dir) {
     frame(&in);
     CHECK(k->notes[0].vel == 95);
     if (shot_dir) write_shot(shot_dir, "step_edit");
+    { // Wheel Turn. VALUE: SHIFT + turn goes through the five fields and changes nothing.
+        struct seq_note was = k->notes[0];
+        int tc = sq->tc;
+        struct input w = blank();
+        w.shift = 1, w.held = 1u << IN_SHIFT, w.encoder = 1;
+        os.cursor_step = 0; // Now
+        for (int i = 1; i <= 5; i++) {
+            frame(&w);
+            CHECK(os.cursor_step == i % 5);
+        }
+        w.encoder = -1;
+        frame(&w); // back from Now: the last, the length
+        CHECK(os.cursor_step == 4);
+        CHECK(os.step_tick == 0 && sq->tc == tc && !memcmp(&was, &k->notes[0], sizeof was));
+        os.wheel_fields = 1; // FIELD: the turn alone moves, SHIFT + turn is the value
+        w = blank(), w.encoder = -1;
+        frame(&w);
+        CHECK(os.cursor_step == 3 && k->notes[0].vel == 95);
+        w.shift = 1, w.held = 1u << IN_SHIFT;
+        frame(&w);
+        CHECK(os.cursor_step == 3 && k->notes[0].vel == 94);
+        os.wheel_fields = 0;
+        sq->tc = 8; // Step 1/64: the length a tick at a time
+        os.cursor_step = 4;
+        w = blank(), w.encoder = 1;
+        frame(&w);
+        CHECK(k->notes[0].dur == was.dur + 1);
+        sq->tc = tc;
+        os.cursor_step = 3;
+    }
     tap(IN_B1); // <Delete>
     CHECK(k->count == 1 && k->notes[0].tick == 24);
     tap(IN_B3); // Note>>
