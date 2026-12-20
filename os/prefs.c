@@ -292,6 +292,7 @@ static int pad_light(struct os *s, struct ui *u, int i, uint32_t now) {
     s->light_hits[i] = hits;
     if (s->levels_on) // 16 Levels: every pad plays the one sound; the pads held flash
         return !s->pads[s->levels_pad].s ? L_DARK : s->pad_level[i] > 0 ? L_FLASH : L_DIM;
+    if (!s->pads[pad].s) return L_DARK; // empty: dark, selected or not, and when one just emptied still sounds
     uint32_t since = now - s->light_ms[i];
     int playing = atomic_load_explicit(&e->playing[slot], memory_order_relaxed) ||
                   atomic_load_explicit(&e->playing[ENGINE_S600 + slot], memory_order_relaxed);

@@ -10891,6 +10891,21 @@ static void test_status_lights(void) {
     for (int i = 0; i < 4000; i++) render(128);
     status_led(1, t + 5000);
     CHECK(status_red < 40 && status_blue > 0); // over: dim again
+    // An empty pad is dark, even selected, and even while a note it played before it was emptied sounds
+    os.selected = 9;
+    status_led(9, t + 5100);
+    CHECK(status_red == 0 && status_green == 0 && status_blue == 0);
+    load_pad(3);
+    engine_play_pad(&e, os_pad_slot(&os, 3), 100, 0);
+    render(128);
+    os_pad_clear(&os, 3); // as an Undo or ERASE + pad leaves it
+    os.selected = 3;
+    status_led(3, t + 5200);
+    CHECK(status_red == 0 && status_green == 0 && status_blue == 0);
+    for (int i = 0; i < 4000; i++) render(128);
+    status_led(3, t + 9000);
+    CHECK(status_red == 0 && status_green == 0 && status_blue == 0);
+    os.selected = 0;
     os.screen = OS_MUTE, os.mute_type = MUTE_TRACK;
     struct seq_sequence *q = &os.seq.sequence[os.seq.current];
     q->track[2].mute = 1;
