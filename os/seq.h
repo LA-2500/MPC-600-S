@@ -66,10 +66,10 @@ struct seq_track {
     int count, cap;
     struct seq_auto *autos; // sorted by tick
     int nauto, capauto;
-    int type, on, channel; // channel 0 is OFF
+    int type, channel; // channel 0 is OFF
     int vel_pct;           // 1..200
     int level, pan;        // the track mixer: 0..100 and -50..50 (L50..R50)
-    int mute, solo;        // the mixer's B1 and B2: a muted track, or any but the soloed ones, plays no notes
+    int mute, solo;        // the one mute every page shows (Main's On:, Track Mute, the mixer) and solo: a muted track, or any but the soloed ones, plays no notes
     struct track_eq eq;
     unsigned char send[9]; // Track FX: the level sent to each of Input Effects' nine effects, 0..100
     int program;           // MIDI program change: 0 OFF, else 1..128

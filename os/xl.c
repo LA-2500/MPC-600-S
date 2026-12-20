@@ -885,7 +885,7 @@ static long seq_block(const struct os *s, unsigned char *b, long cap, const stru
         tr[1088 + t] = (unsigned char)(tk[t].used ? tk[t].bus : 1);
         tr[1152 + t] = (unsigned char)tk[t].pc;
         tr[1216 + t] = (unsigned char)clampi(k2->vel_pct ? k2->vel_pct : 100, 1, 200);
-        tr[1280 + t] = tk[t].used ? (unsigned char)(1 | (k2->on ? 2 : 0) | (tk[t].pc ? 4 : 0)) : 0;
+        tr[1280 + t] = tk[t].used ? (unsigned char)(1 | (k2->mute ? 0 : 2) | (tk[t].pc ? 4 : 0)) : 0;
     }
     static const unsigned char TP[16] = {232, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 232, 3};
     memcpy(tr + 1408, TP, 16);
@@ -1084,8 +1084,8 @@ int disk_xl_mid_save(struct os *s, int which, const char *path, int *dropped) {
         if (!tk[i].used) continue;
         const struct seq_track *k = &q->track[i];
         meta(&t, 0x04, "        ", 8);
-        int flags = (k->on ? 0x80 : 0) | (tk[i].bus ? 0x40 : 0) | (tk[i].dev ? 0x20 | (tk[i].dev - 1) : 0);
-        int status = 1 | (k->on ? 2 : 0) | (tk[i].pc ? 4 : 0);
+        int flags = (k->mute ? 0 : 0x80) | (tk[i].bus ? 0x40 : 0) | (tk[i].dev ? 0x20 | (tk[i].dev - 1) : 0);
+        int status = 1 | (k->mute ? 0 : 2) | (tk[i].pc ? 4 : 0);
         snprintf(txt, sizeof txt, "TRACK DATA:%02X%02X006403  %02X%02X%02X   ", i, flags, tk[i].dev, tk[i].bus, status);
         meta(&t, 0x01, txt, (int)strlen(txt));
         unsigned char tn[16];

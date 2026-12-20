@@ -503,6 +503,7 @@ static const struct {
      "B1 <Type> changes which. PAD BANK shows the next sixteen.\f"
      "<All Off> clears the type shown.\n"
      "SHIFT+MUTE (UNMUTE ALL), on any page: every track unmuted.\n"
+     "A track has one mute: the main page's On:, this page and the mixer all show it.\n"
      "Next Seq: with the wheel on every type: the sequence that plays next.\f"
      "Recording (REC or OVERDUB), mutes and solos pressed here go into the sequence, on the "
      "Timing Correct grid, and play back. Erase the track to clear them."},

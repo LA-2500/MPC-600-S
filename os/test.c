@@ -1800,9 +1800,9 @@ static void test_seq_screens(const char *shot_dir) {
     tap(IN_B2);
     CHECK(os.seq.track == 0);
     tap(IN_B1);
-    CHECK(os.seq.sequence[0].track[0].on == 0);
+    CHECK(os.seq.sequence[0].track[0].mute == 1);
     tap(IN_B1);
-    CHECK(os.seq.sequence[0].track[0].on == 1);
+    CHECK(os.seq.sequence[0].track[0].mute == 0);
     in = blank();
     in.encoder_press = 1;
     frame(&in); // to Type
@@ -8627,7 +8627,7 @@ static void test_layout_xl(const char *shot_dir) {
     sq->next = -1;
     frame(&in);
     tap(IN_B1); // TrMUTE: the track off, as before
-    CHECK(!sq->sequence[0].track[0].on);
+    CHECK(sq->sequence[0].track[0].mute);
     tap(IN_B1);
     tap(IN_B3); // Tr +
     CHECK(sq->track == 1);
@@ -8733,7 +8733,7 @@ static void test_v22a(const char *shot_dir) {
     // Main page SHIFT + B1: solo the active track; the track stays on
     os.screen = OS_MAIN, sq->track = 2;
     shift_tap(IN_B1);
-    CHECK(sq->sequence[0].track[2].solo == 1 && sq->sequence[0].track[2].on == 1);
+    CHECK(sq->sequence[0].track[2].solo == 1 && !sq->sequence[0].track[2].mute);
     in = blank(), in.held = 1u << IN_SHIFT, in.shift = 1;
     frame(&in);
     if (shot_dir) write_shot(shot_dir, "main_solo");
@@ -8880,6 +8880,126 @@ static void test_mute_recording(void) {
     CHECK(os.screen != OS_MUTE);
     engine_kill_all(&e);
     for (int i = 0; i < 40; i++) render(128);
+}
+
+// One mute, whichever page sets it: Main's B1 and On:, and the Track Mute page's pads.
+static void test_mute_one_state(void) {
+    seq_fresh();
+    load_pad(0);
+    struct seq *sq = &os.seq;
+    seq_add_note(sq, 0, 0, 0, 0, 100, 24);
+    struct seq_track *k = &sq->sequence[0].track[0];
+    int was = sq->mute_next;
+    struct input pad = blank();
+    pad.pad_hit[0] = 100;
+    for (int next = 0; next < 2; next++) { // AT ONCE, then NEXT NOTE
+        sq->mute_next = next;
+        for (int way = 0; way < 2; way++) { // muted on one page, unmuted on the other
+            for (int on = 0; on < 2; on++) {
+                if (way == on) {
+                    os.screen = OS_MAIN;
+                    tap(IN_B1);
+                } else {
+                    os.screen = OS_SAMPLE;
+                    mute_open(&os);
+                    os.mute_type = MUTE_TRACK;
+                    frame(&pad);
+                }
+                CHECK(k->mute == !on);
+                engine_kill_all(&e);
+                for (int i = 0; i < 200; i++) render(128);
+                seq_play(sq, 1);
+                CHECK(on ? out_peak(8) > 1e-3f : out_peak(8) < 1e-4f);
+                seq_stop(sq, 1);
+            }
+        }
+    }
+    sq->mute_next = was;
+    os.screen = OS_MAIN;
+}
+
+// The mute in a file: kept, and an older file's On: NO (the second int, with the mute off) is one.
+static void test_mute_saved(void) {
+    seq_fresh();
+    load_pad(0);
+    struct seq_track *k = &os.seq.sequence[0].track[0];
+    seq_add_note(&os.seq, 0, 0, 0, 0, 100, 24);
+    char path[] = "/tmp/claude-mpc-mute-XXXXXX";
+    CHECK(mkdtemp(path) != 0);
+    char f[700];
+    snprintf(f, sizeof f, "%s/m.sq6", path);
+    k->mute = 1;
+    CHECK(disk_seq_save(&os, 0, f) == 0);
+    k->mute = 0;
+    CHECK(disk_seq_load(&os, 0, f) == 0 && os.seq.sequence[0].track[0].mute == 1);
+    k = &os.seq.sequence[0].track[0];
+    k->mute = 0, k->vel_pct = 137;
+    CHECK(disk_seq_save(&os, 0, f) == 0);
+    CHECK(disk_seq_load(&os, 0, f) == 0 && os.seq.sequence[0].track[0].mute == 0);
+    static unsigned char b[1 << 20];
+    FILE *fp = fopen(f, "rb");
+    CHECK(fp != 0);
+    if (!fp) return;
+    size_t n = fread(b, 1, sizeof b, fp);
+    fclose(fp);
+    int32_t want[4] = {TRACK_DRUM, 1, k->channel, 137};
+    int hit = 0;
+    for (size_t i = 0; i + sizeof want <= n && !hit; i++)
+        if (!memcmp(b + i, want, sizeof want)) b[i + 4] = 0, hit = 1;
+    CHECK(hit);
+    fp = fopen(f, "wb");
+    CHECK(fp != 0);
+    if (!fp) return;
+    fwrite(b, 1, n, fp);
+    fclose(fp);
+    CHECK(disk_seq_load(&os, 0, f) == 0 && os.seq.sequence[0].track[0].mute == 1);
+    remove(f), remove(path);
+}
+
+// Every click on one of our effects' controls changes what is shown, both ways, to both ends.
+static void test_fx_steps(void) {
+    for (int type = 1; type < FX_OURS; type++)
+        for (int i = 0; i < 3; i++)
+            for (int way = -1; way <= 1; way += 2) {
+                int v = way > 0 ? 0 : 127, bad = 0, n = 0;
+                char was[24], now[24], end[24];
+                fx_param_text(type, i, v, 120, was, sizeof was);
+                fx_param_text(type, i, 127 - v, 120, end, sizeof end);
+                for (; strcmp(was, end) && n < 130; n++) {
+                    v = fx_param_step(type, i, v, way);
+                    fx_param_text(type, i, v, 120, now, sizeof now);
+                    bad += !strcmp(was, now);
+                    snprintf(was, sizeof was, "%s", now);
+                }
+                CHECK(!bad && !strcmp(was, end));
+            }
+    CHECK(fx_param_step(FX_EQ_KICK, 0, 67, -1) == 64); // 0dB is flat
+}
+
+// 16 Levels Velocity with Note Repeat: pressing does not move the pad's level; without 16
+// Levels, or on Tune, it still does.
+static void test_levels_repeat(void) {
+    seq_fresh();
+    load_pad(0);
+    os.screen = OS_MAIN;
+    int full = os.full_level, pad0 = os.levels_pad, type0 = os.levels_type;
+    os.full_level = 0, os.levels_pad = 0;
+    for (int mode = 0; mode < 3; mode++) { // 16 Levels Velocity, Tune, off
+        os.levels_on = mode < 2, os.levels_type = mode == 0 ? LEVELS_VELOCITY : LEVELS_TUNE;
+        seq_set_repeat(&os.seq, 1);
+        struct input in = blank();
+        in.held = 1u << IN_NOTE_REPEAT;
+        in.pad_hit[3] = 90, in.pad_down[3] = 1, in.pad_pressure[3] = 120;
+        frame(&in);
+        in.pad_hit[3] = -1, in.pad_pressure[3] = 127;
+        frame(&in);
+        CHECK(os.seq.rep[3].on && os.seq.rep[3].vel == (mode == 0 ? 31 : 127));
+        in.pad_down[3] = 0, in.pad_release[3] = 1, in.pad_pressure[3] = 0;
+        frame(&in);
+        CHECK(!os.seq.rep[3].on);
+        seq_set_repeat(&os.seq, 0);
+    }
+    os.levels_on = 0, os.full_level = full, os.levels_pad = pad0, os.levels_type = type0;
 }
 
 static void test_track_mute(const char *shot_dir) {
@@ -12741,6 +12861,10 @@ int main(int argc, char **argv) {
     test_live_pad_outs();
     test_clear_after_chop();
     test_clear_other_programs();
+    test_mute_one_state();
+    test_levels_repeat();
+    test_mute_saved();
+    test_fx_steps();
     test_track_mute(argc > 1 ? argv[1] : 0);
     test_layout_xl(argc > 1 ? argv[1] : 0);
     test_unmute_all();

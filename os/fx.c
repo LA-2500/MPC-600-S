@@ -258,6 +258,31 @@ void fx_param_text(int type, int i, int v, double bpm, char *b, size_t n) {
     }
 }
 
+// Our controls are 0..127 underneath, but many show fewer values (+3dB, JUNO's I, II, I+II): a click
+// that moved one of the 127 often changed nothing on the screen. Each click goes to the next value
+// shown, and to the middle of what shows it (0dB is then flat), or to the range's end.
+int fx_param_step(int type, int i, int v, int d) {
+    v = fx_param_clamp(type, i, v);
+    if (asr_of(type) || type <= 0 || type >= FX_OURS) return fx_param_clamp(type, i, v + d); // an ASR-10 control's own steps
+    int way = d > 0 ? 1 : -1;
+    for (int left = d > 0 ? d : -d; left > 0; left--) {
+        char was[24], now[24];
+        int first = v, last;
+        fx_param_text(type, i, v, 120, was, sizeof was);
+        do {
+            first += way;
+            if (first < 0 || first > 127) return v; // the last value there is
+            fx_param_text(type, i, first, 120, now, sizeof now);
+        } while (!strcmp(now, was));
+        for (last = first; last + way >= 0 && last + way <= 127; last += way) {
+            fx_param_text(type, i, last + way, 120, was, sizeof was);
+            if (strcmp(now, was)) break;
+        }
+        v = last == 0 || last == 127 ? last : (first + last) / 2;
+    }
+    return v;
+}
+
 // ---- Building blocks ----
 
 struct dl { // a delay line read at any distance, linearly between samples

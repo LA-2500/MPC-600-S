@@ -241,8 +241,8 @@ void print_frame(struct os *s, struct ui *u, const struct input *in) {
         }
         case P_1: case P_2: case P_3: {
             int k = base + s->cursor_print - P_1;
-            if (fx_is_asr(t) && k == 0) fx_asr_variation(t, fx_param_clamp(t, 0, s->print_p[0] + d), s->print_p);
-            s->print_p[k] = fx_param_clamp(t, k, s->print_p[k] + d);
+            if (fx_is_asr(t) && k == 0) fx_asr_variation(t, fx_param_step(t, 0, s->print_p[0], d), s->print_p);
+            s->print_p[k] = fx_param_step(t, k, s->print_p[k], d);
             break;
         }
         case P_TAIL: s->print_tail = clamp(s->print_tail + d * (s->print_tail >= 20 ? 5 : 1), 0, PRINT_TAIL_MAX); break;
@@ -914,7 +914,7 @@ void infx_frame(struct os *s, struct ui *u, const struct input *in) {
         }
         default: { // in the control's own range (an ASR-10 VAR loads its variation)
             int k = base + s->cursor_infx - I_1;
-            if (k < np) param_set(s, u, EV_INPUT, sl, type, k, atomic_load(&c->p[sl][k]) + d), edit = 1;
+            if (k < np) param_set(s, u, EV_INPUT, sl, type, k, fx_param_step(type, k, atomic_load(&c->p[sl][k]), d)), edit = 1;
         }
         }
     if (type != FX_OFF) { // K1-K3: this page's controls, through 0..127
@@ -1301,7 +1301,7 @@ void inserts_frame(struct os *s, struct ui *u, const struct input *in) {
         }
         default: {
             int k = base + s->ins_cursor - INS_P1;
-            if (k < np) param_set(s, u, EV_INSERT, slot, type, k, atomic_load(&s->ins.p[slot][k]) + d);
+            if (k < np) param_set(s, u, EV_INSERT, slot, type, k, fx_param_step(type, k, atomic_load(&s->ins.p[slot][k]), d));
             break;
         }
         }
@@ -1812,7 +1812,7 @@ static void effects_frame(struct os *s, struct ui *u, const struct input *in) {
             s->fxe_cat = cat = clamp(cat + d, 0, ECATS - 1); // the effect stays until EFFECT is turned
         } else if (f >= EF_K1 && f - EF_K1 < nk) {
             int k = base + f - EF_K1;
-            param_set(s, u, view, r, type, k, atomic_load(row_p(s, view, r, k)) + d);
+            param_set(s, u, view, r, type, k, fx_param_step(type, k, atomic_load(row_p(s, view, r, k)), d));
         }
     }
     type = atomic_load(row_type(s, view, r));

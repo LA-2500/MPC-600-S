@@ -98,7 +98,6 @@ void seq_sequence_reset(struct seq_sequence *q, int i) {
         struct seq_track *k = &q->track[t];
         snprintf(k->name, sizeof k->name, "Track%02d", t + 1);
         k->type = TRACK_DRUM;
-        k->on = 1;
         k->vel_pct = 100;
         k->level = 100;
         k->eq = (struct track_eq){.type = EQ_1073, .on = 1, .lf = 110, .mf = 1600, .mq = 7, .hf = 12000};
@@ -407,14 +406,14 @@ static void play_range(struct seq *s, const struct block *b, double start, doubl
                 continue;
             }
             if (n->fresh) n->fresh = 0;
-            else if (k->on) {
+            else {
                 int heard = !k->mute && (!solo || k->solo);
                 // muted: silent (AT ONCE), or not played at all (NEXT NOTE, as before 2.0F)
                 if (heard || (k->type != TRACK_MIDI && !s->mute_next)) fire(s, b, k, n, n->tick - start, !heard);
             }
             i++;
         }
-        if (k->on) play_autos(s, b, k, start, end);
+        play_autos(s, b, k, start, end);
     }
 }
 

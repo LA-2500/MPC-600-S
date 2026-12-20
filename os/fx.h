@@ -168,6 +168,8 @@ int fx_param_hi(int type, int i);
 // An ASR-10 effect's VAR (control 0) chosen: every control set to that variation's values.
 void fx_asr_variation(int type, int var, int *p);
 int fx_param_clamp(int type, int i, int v);   // into its range
+// d clicks of the wheel or -/+ from v: each one to the next value shown (whole dB, a mode, a note).
+int fx_param_step(int type, int i, int v, int d);
 int fx_param_from127(int type, int i, int v); // a knob or the slider (0..127) to its range
 int fx_param_to127(int type, int i, int v);
 // Audio thread: each bus (buses[0..2], the sends) through its chain, the return added to out.

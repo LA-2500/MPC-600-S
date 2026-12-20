@@ -209,7 +209,7 @@ static void value(struct os *s, int id, char *b, size_t n) {
         break;
     case F_TRK: track_label(k, s->seq.track, b, n); break;
     case F_TYPE: snprintf(b, n, "%s", k->type == TRACK_MIDI ? "MIDI" : "DRUM"); break;
-    case F_ON: snprintf(b, n, "%s", k->on ? "YES" : "NO"); break;
+    case F_ON: snprintf(b, n, "%s", k->mute ? "NO" : "YES"); break;
     case F_CHN:
         if (k->channel) snprintf(b, n, "%2d", k->channel);
         else snprintf(b, n, "OFF");
@@ -369,6 +369,13 @@ static uint32_t move_ticks(const struct seq_sequence *q, uint32_t at, int part, 
     return (uint32_t)(v < 0 ? 0 : v > length ? length : v);
 }
 
+// The main page's On: (and B1): the track's mute, the same one the Track Mute page and the mixer
+// set, heard when Track Mute in Additional Settings says. Caller holds the lock.
+static void track_on_off(struct os *s, struct seq_track *k) {
+    k->mute = !k->mute;
+    if (!s->seq.mute_next) seq_tracks_heard(s);
+}
+
 // Caller holds the sequencer lock.
 static void change(struct os *s, int id, int d, int fine) {
     struct seq *sq = &s->seq;
@@ -412,7 +419,7 @@ static void change(struct os *s, int id, int d, int fine) {
     case F_LOOP: q->loop_bar = clampi(q->loop_bar + d, 0, q->bars); break;
     case F_TRK: sq->track = clampi(sq->track + d, 0, SEQ_TRACKS - 1); break;
     case F_TYPE: k->type = k->type == TRACK_MIDI ? TRACK_DRUM : TRACK_MIDI; break;
-    case F_ON: k->on = !k->on; break;
+    case F_ON: track_on_off(s, k); break;
     case F_CHN: k->channel = clampi(k->channel + d, 0, 16); break;
     case F_VEL: k->vel_pct = clampi(k->vel_pct + d, 1, 200); break;
     case F_PGM:
@@ -1074,7 +1081,7 @@ void seq_screen_frame(struct os *s, struct ui *u, const struct input *in) {
     if (input_down(in, IN_B1) && in->shift) { // Shift + B1: solo the track (others silenced while any is soloed)
         k->solo = !k->solo;
         for (int i = 0; i < SEQ_TRACKS; i++) mixer_changed(s, i);
-    } else if (input_down(in, IN_B1)) k->on = !k->on;
+    } else if (input_down(in, IN_B1)) track_on_off(s, k);
     if (input_down(in, IN_B2)) sq->track = clampi(sq->track - 1, 0, SEQ_TRACKS - 1);
     if (input_down(in, IN_B3)) sq->track = clampi(sq->track + 1, 0, SEQ_TRACKS - 1);
     int xl_moves = lcd_layout == LAYOUT_2000XL ? os_wheel_moves(s, in) : 0;

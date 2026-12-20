@@ -417,7 +417,7 @@ int imp_apply(struct os *s, struct seq_import *im, int to, int *first, int *drop
         free(k->notes);
         k->notes = notes, k->count = n, k->cap = it->count;
         k->type = it->midi && !s600 ? TRACK_MIDI : TRACK_DRUM;
-        k->kit = kit, k->on = 1;
+        k->kit = kit;
         for (int pass = 0, found = 0; pass < 2 && !found && it->prog[0] && !it->midi; pass++) // its own program, loaded:
             for (int pg = 0; pg < OS_PROGRAMS && !found; pg++)                             // one just loaded first
                 if ((pass || (pg < 32 && (im->fresh >> pg & 1))) && !strcasecmp(s->programs[pg].name, it->prog) &&

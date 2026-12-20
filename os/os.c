@@ -1480,7 +1480,7 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
         if (!midi) select_pad(s, note);
         if (!midi || channel > 0) {
             seq_repeat_press_tuned(&s->seq, i, note, tune, vel, midi ? channel : 0, record);
-            s->repeat_pad[i] = 1;
+            s->repeat_pad[i] = s->levels_on && s->levels_type == LEVELS_VELOCITY ? 2 : 1; // 2: the velocity is the pad's own
         }
         return;
     }
@@ -1519,8 +1519,9 @@ static void handle_pads(struct os *s, struct ui *u, const struct input *in) {
         // A release can land before or after a hit in the same read.
         if (released && in->pad_down[i]) pad_up(s, i);
         if (in->pad_hit[i] >= 0 && playable) pad_down(s, u, in, i);
-        // As on the MPC3000, pressing harder on a repeating pad makes the repeats louder.
-        if (s->repeat_pad[i] && in->pad_pressure[i] > 0 && !s->full_level)
+        // As on the MPC3000, pressing harder on a repeating pad makes the repeats louder. Not with
+        // 16 Levels Velocity: there each pad is one velocity, and the repeats keep it.
+        if (s->repeat_pad[i] == 1 && in->pad_pressure[i] > 0 && !s->full_level)
             seq_repeat_pressure(&s->seq, i, in->pad_pressure[i]);
         if (released && !in->pad_down[i]) pad_up(s, i);
     }

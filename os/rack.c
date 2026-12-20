@@ -128,7 +128,7 @@ void rack_frame(struct os *s, struct ui *u, const struct input *in) {
         }
         default: {
             int k = base + s->rack_cursor - R_P1;
-            if (k < np) rack_param(s, b, i, type, k, atomic_load(&r->p[b][i][k]) + d);
+            if (k < np) rack_param(s, b, i, type, k, fx_param_step(type, k, atomic_load(&r->p[b][i][k]), d));
             break;
         }
         }
