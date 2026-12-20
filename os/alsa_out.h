@@ -11,6 +11,7 @@
 // `rec` gets the audio input, when there is one (its `present` says so); NULL leaves it closed.
 int alsa_out_start(struct engine *e, _Atomic float *main_gain, struct recorder *rec, char *status, size_t status_len);
 void alsa_out_stop(void);
+void alsa_out_set_usb48(int on);        // the gadget offers 48 kHz too: the USB streams follow the host's rate
 void alsa_out_usb_release(void);         // USB mode: USB audio in and out closed
 void alsa_out_usb_restore(int input_src); // and opened again as set
 // The codec's output level, 0-255, for the start script: down before the stock app stops, so it
@@ -18,6 +19,7 @@ void alsa_out_usb_restore(int input_src); // and opened again as set
 int alsa_out_codec_volume(int level);
 unsigned alsa_out_xruns(void);
 unsigned alsa_out_usb_gaps(unsigned *out_gaps); // gaps in the USB audio in (returned) and out, so far
+unsigned alsa_out_usb_in(unsigned *frames, unsigned *card, int *host); // the USB input's rate (0: not open), frames in so far, the host's rate (0 idle, -1 unknown)
 int alsa_out_speaker_on(void); // 1 on, 0 off, -1 not known
 
 // Turns the built-in speaker on, or off while headphones or the line out are plugged in.
@@ -42,7 +44,7 @@ static inline int alsa_out_usb_playback_needed(int send_mix, int capture, int he
 }
 
 // USB individual outs: the engine's eight output channels to the outs' own USB audio device
-// (see usbmode_outs), while on. Starts its thread the first time.
+// (see usbmode_port), while on. Starts its thread the first time.
 void alsa_out_set_usb_outs(int on);
 void alsa_out_set_outs_mix(int mix); // the main mix on a pair of the eight: 1 (1-2) .. 4 (7-8), 0 none
 void alsa_out_outs_status(char *b, size_t n); // for the log: open, frames taken, each channel's peak since last asked

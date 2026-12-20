@@ -258,6 +258,9 @@ struct os {
     void (*set_outs_mix)(int mix); // tells the audio side the main mix's pair (1 for 1-2 .. 4 for 7-8, 0 none), or NULL
     void (*set_usb_outs)(int on); // puts the outputs' USB device on or takes it off, or NULL
     int usb_outs_state;           // what that last did: 0 off, 1 on, -1 failed
+    int usb48;                    // USB 48 kHz (OFF to start): USB audio offered at 44.1 and 48 kHz, for Android phones
+    void (*set_usb48)(int on);    // puts that on the port or takes it off, or NULL
+    int usb48_state;              // what that last did: 0 off, 1 on, -1 failed
     void (*set_usb_out)(int on);  // tells the audio side, or NULL
     // Stems (Shift + SAMPLE REC again): one stem of a pad's sound, separated by Open-Unmix.
     int stem_kind, stem_remove;  // STEM_*; 0 EXTRACT (only it), 1 REMOVE (all but it)

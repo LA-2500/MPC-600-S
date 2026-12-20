@@ -562,6 +562,8 @@ static const struct {
      "is recorded, so it drops in at its own rate and bits a few ms after the pass. AFTER 1ST "
      "LOOP drops the take in as recorded (44.1k, 16-bit) and converts it while it plays: the "
      "converted one takes over from the next pass. Good for longer takes.\n"
+     "USB 48 kHz (Beta, page 3, OFF to start): turn it ON if an Android phone crackles on Input "
+     "USB. The phone or computer picks 44.1 or 48 kHz; USB stops for a few seconds.\n"
      "Root Auto-Detect: ON (to start) finds a sound's Root Note (S600 Main) when it is loaded "
      "or recorded into an S600 program. OFF: it stays at C4.\f"
      "Recording Starts With: the settings every recording page starts with (Sample New Sound, "

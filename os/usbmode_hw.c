@@ -176,79 +176,151 @@ static int find_stock(void) {
 // to the stock's own. A function's settings are locked while it is linked into a configuration, so
 // every link is taken out (order noted), the setting changed, and the links put back in that order.
 #define OLD_OUTS_FN "uac2.outs" // a second function, from a build that tried one: taken away
+//
+// USB 48 kHz: the same function offering 44.1 and 48 kHz. Android mixes at 48 kHz, and Pixel phones
+// turn it into the stock 44.1 kHz badly (crackles); offered both, a Pixel picks 48 and alsa_out
+// converts it. (48 alone: a Pixel 9a took the device and never played to it.) Found, with the link
+// order below, by martin3141 on firmware 1.4.0.8.
 static char outs_bcd[16], outs_chmask[16], outs_serial[64]; // the stock gadget's own, as found the first time
+static char stock_crate[32], stock_prate[32];
+#define RATES_BOTH "44100,48000"
 
-int usbmode_outs(int on, const int *input_src) {
-    if (find_stock() != 0 || !m.stock[0]) return -1;
-    char g[160], p[400], cfg[300], chm[400];
+// The names of a configuration's links, in the order configfs lists them. How many.
+static int list_links(const char *cfg, char name[][64], int max) {
+    int n = 0;
+    DIR *d = opendir(cfg);
+    struct dirent *e;
+    while (d && (e = readdir(d)) && n < max) {
+        char lp[400];
+        snprintf(lp, sizeof lp, "%s/%s", cfg, e->d_name);
+        struct stat st;
+        if (e->d_name[0] == '.' || lstat(lp, &st) != 0 || !S_ISLNK(st.st_mode)) continue;
+        snprintf(name[n++], sizeof name[0], "%s", e->d_name);
+    }
+    if (d) closedir(d);
+    return n;
+}
+
+static void drop_links(const char *cfg, char name[][64], int n) {
+    for (int i = 0; i < n; i++) {
+        char lp[400];
+        snprintf(lp, sizeof lp, "%s/%s", cfg, name[i]);
+        unlink(lp);
+    }
+}
+
+// The links made again so that they list as name[] does: every function keeps its place and its
+// interface numbers. (Turned round, Windows lost the MIDI port, and a Pixel saw no audio device.)
+// Kernel 6.12 lists them newest first, 6.18 (firmware 1.4.0.8) oldest first: made backwards, as
+// 6.12 needs, then read back, and made the other way if that turned them round.
+static int make_links(const char *g, const char *cfg, char name[][64], int n) {
+    for (int pass = 0; pass < 2; pass++) {
+        char got[16][64];
+        for (int k = 0; k < n; k++) {
+            int i = pass ? k : n - 1 - k;
+            char lp[400], target[300];
+            snprintf(lp, sizeof lp, "%s/%s", cfg, name[i]);
+            snprintf(target, sizeof target, "%s/functions/%s", g, name[i]);
+            symlink(target, lp);
+        }
+        int same = list_links(cfg, got, 16) == n;
+        for (int i = 0; same && i < n; i++) same = !strcmp(got[i], name[i]);
+        if (same) return 0;
+        if (!pass) drop_links(cfg, name, n);
+    }
+    return -1; // neither way: left as made
+}
+
+// The gadget's sound card comes back a moment after the port: its capture device is there.
+static int capture_back(void) {
+    for (int card = 0; card < 16; card++) {
+        char p[64], id[32];
+        snprintf(p, sizeof p, "/proc/asound/card%d/id", card);
+        if (get(p, id, sizeof id) != 0 || strncmp(id, "UAC2Gadget", 10) != 0) continue;
+        snprintf(p, sizeof p, "/dev/snd/pcmC%dD0c", card);
+        if (access(p, F_OK) == 0) return 1;
+    }
+    return 0;
+}
+
+int usbmode_port(int outs, int usb48, const int *input_src) {
+    const int failed = (outs ? USBP_OUTS_FAILED : 0) | (usb48 ? USBP_RATE_FAILED : 0);
+    if (find_stock() != 0 || !m.stock[0]) return failed;
+    char g[160], p[400], cfg[300], chm[400], crate[400], prate[400];
     snprintf(g, sizeof g, GADGETS "/%s", m.stock);
     snprintf(cfg, sizeof cfg, "%s/configs/c.1", g);
     snprintf(chm, sizeof chm, "%s/functions/uac2.audio/p_chmask", g);
-    if (access(chm, F_OK) != 0) return -1;
-    char now[16];
+    snprintf(crate, sizeof crate, "%s/functions/uac2.audio/c_srate", g);
+    snprintf(prate, sizeof prate, "%s/functions/uac2.audio/p_srate", g);
+    if (access(chm, F_OK) != 0) return failed;
+    char now[16], cnow[64], pnow[64];
     get(chm, now, sizeof now);
+    get(crate, cnow, sizeof cnow);
+    get(prate, pnow, sizeof pnow);
     if (!outs_chmask[0]) {
         snprintf(outs_chmask, sizeof outs_chmask, "%s", strcmp(now, "255") && strcmp(now, "0xff") ? now : "3");
+        // (both rates: left on by a crash)
+        snprintf(stock_crate, sizeof stock_crate, "%s", cnow[0] && strcmp(cnow, RATES_BOTH) ? cnow : "44100");
+        snprintf(stock_prate, sizeof stock_prate, "%s", pnow[0] && strcmp(pnow, RATES_BOTH) ? pnow : "44100");
         snprintf(p, sizeof p, "%s/bcdDevice", g);
         get(p, outs_bcd, sizeof outs_bcd);
         snprintf(p, sizeof p, "%s/strings/0x409/serialnumber", g);
         get(p, outs_serial, sizeof outs_serial);
         size_t sl = strlen(outs_serial);
-        if (sl > 2 && !strcmp(outs_serial + sl - 2, "-8")) outs_serial[sl - 2] = 0; // left on by a crash: the stock's
+        if (sl > 3 && !strcmp(outs_serial + sl - 3, "-48")) outs_serial[sl -= 3] = 0; // left on by a crash: the stock's
+        if (sl > 2 && !strcmp(outs_serial + sl - 2, "-8")) outs_serial[sl - 2] = 0;
         if (!outs_bcd[0] || !strcmp(outs_bcd, "0x0190") || !strcmp(outs_bcd, "0x0191") || !strcmp(outs_bcd, "0x0192"))
             snprintf(outs_bcd, sizeof outs_bcd, "0x0101");
     }
     snprintf(p, sizeof p, "%s/functions/" OLD_OUTS_FN, g);
     int old = access(p, F_OK) == 0, is_on = !strcmp(now, "255") || !strcmp(now, "0xff");
-    if (is_on == on && !old) return 0; // already so
+    int both = !strcmp(cnow, RATES_BOTH) && !strcmp(pnow, RATES_BOTH), any = !strcmp(cnow, RATES_BOTH) || !strcmp(pnow, RATES_BOTH);
+    if (is_on == outs && (usb48 ? both : !any) && !old) { // already so
+        alsa_out_set_usb48(usb48);
+        return 0;
+    }
     midi_port_close(MIDI_PORT_USB);
     alsa_out_usb_release();
     snprintf(p, sizeof p, "%s/UDC", g);
     put(p, "");
     usleep(500 * 1000);
-    char name[16][64], target[16][300];
-    int n = 0;
-    DIR *d = opendir(cfg);
-    struct dirent *e;
-    while (d && (e = readdir(d)) && n < 16) {
-        char lp[400];
-        snprintf(lp, sizeof lp, "%s/%s", cfg, e->d_name);
-        struct stat st;
-        if (e->d_name[0] == '.' || lstat(lp, &st) != 0 || !S_ISLNK(st.st_mode)) continue;
-        unlink(lp);
-        if (!strcmp(e->d_name, OLD_OUTS_FN)) continue;
-        snprintf(name[n], sizeof name[n], "%s", e->d_name);
-        snprintf(target[n], sizeof target[n], "%s/functions/%s", g, e->d_name);
-        n++;
-    }
-    if (d) closedir(d);
+    char name[16][64];
+    int n = list_links(cfg, name, 16);
+    drop_links(cfg, name, n);
+    for (int i = 0; i < n; i++)
+        if (!strcmp(name[i], OLD_OUTS_FN)) {
+            memmove(name[i], name[i + 1], sizeof name[0] * (size_t)(n - 1 - i));
+            n--;
+            break;
+        }
     snprintf(p, sizeof p, "%s/functions/" OLD_OUTS_FN, g);
     rmdir(p);
-    int rc = put(chm, on ? "0xff" : outs_chmask);
-    // configfs lists a configuration's links newest first: made again oldest first (the list read
-    // backwards), so every function keeps its place and its interface numbers. (Made in the order
-    // listed, the order turned round each time, and Windows lost the MIDI port.)
-    for (int i = n - 1; i >= 0; i--) {
-        char lp[400];
-        snprintf(lp, sizeof lp, "%s/%s", cfg, name[i]);
-        symlink(target[i], lp);
-    }
+    int rc = put(chm, outs ? "0xff" : outs_chmask) != 0 ? USBP_OUTS_FAILED : 0;
+    if (usb48 && (put(crate, RATES_BOTH) != 0 || put(prate, RATES_BOTH) != 0)) rc |= USBP_RATE_FAILED;
+    int rates_on = usb48 && !(rc & USBP_RATE_FAILED);
+    if (!rates_on && (any || usb48)) put(crate, stock_crate), put(prate, stock_prate);
+    alsa_out_set_usb48(rates_on);
+    make_links(g, cfg, name, n);
     // With the outs, its own serial number (the stock's with -8): Windows keeps a device's setup by
     // its serial, and fitting the 8-channel device onto the stereo one's lost the MIDI port (as did
-    // a new bcdDevice, which made it new hardware). Each now has its own whole setup, MIDI and all.
+    // a new bcdDevice, which made it new hardware). Each now has its own whole setup, MIDI and all;
+    // with 48 kHz too (-48).
     snprintf(p, sizeof p, "%s/bcdDevice", g);
     put(p, outs_bcd);
     if (outs_serial[0]) {
         char sn[80];
-        snprintf(sn, sizeof sn, "%s%s", outs_serial, on && rc == 0 ? "-8" : "");
+        snprintf(sn, sizeof sn, "%s%s%s", outs_serial, outs && !(rc & USBP_OUTS_FAILED) ? "-8" : "", rates_on ? "-48" : "");
         snprintf(p, sizeof p, "%s/strings/0x409/serialnumber", g);
         put(p, sn);
     }
     snprintf(p, sizeof p, "%s/UDC", g);
-    if (put(p, m.udc) != 0) rc = -1;
-    for (int i = 0; i < 10; i++) {
+    if (put(p, m.udc) != 0) rc |= failed;
+    // Both back before they are opened, or USB audio in finds nothing and stays shut: 3 s at most.
+    int midi = 0, audio = 0;
+    for (int i = 0; i < 30 && !(midi && audio); i++) {
         usleep(100 * 1000);
-        if (midi_port_open(MIDI_PORT_USB) == 0) break;
+        if (!midi) midi = midi_port_open(MIDI_PORT_USB) == 0;
+        if (!audio) audio = capture_back();
     }
     alsa_out_usb_restore(input_src ? *input_src : 0);
     return rc;

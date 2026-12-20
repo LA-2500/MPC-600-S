@@ -39,5 +39,8 @@ int usbmode_card_away(void); // 1 while the card is not the MPC's: nothing may w
 
 // USB individual outs: the stock USB gadget's audio with 8 channels to the computer (on), or its own
 // stereo again (off). USB audio and MIDI let go of first and opened again after. Waits about two
-// seconds: call it from a thread of its own. 0, or -1 when the port could not be found or bound.
-int usbmode_outs(int on, const int *input_src);
+// seconds: call it from a thread of its own.
+// usb48: the audio offered at 44.1 and 48 kHz, the computer or phone picking, instead of 44.1 alone.
+// The two together, so a change to either keeps the other.
+enum { USBP_OUTS_FAILED = 1, USBP_RATE_FAILED = 2 }; // what did not take, added together; else 0
+int usbmode_port(int outs, int usb48, const int *input_src);

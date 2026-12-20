@@ -10921,6 +10921,7 @@ static void test_status_lights(void) {
     os.sample_lights = 0;
     prefs_load_line(&os, line);
     CHECK(os.sample_lights == 1);
+    *strrchr(line, ',') = 0; // (USB 48 kHz's)
     *strrchr(line, ',') = 0; // (Start Full Level's)
     *strrchr(line, ',') = 0; // (Zoomed Wave's)
     *strrchr(line, ',') = 0;
@@ -10933,6 +10934,10 @@ static void test_status_lights(void) {
     seq_fresh();
 }
 
+static int usb48_calls;
+static void count_usb48(int on) {
+    (void)on, usb48_calls++;
+}
 static void test_prefs(const char *shot_dir) {
     seq_fresh();
     CHECK(os.button_lights == BUTTON_RED && os.pad_lights == PAD_LIGHT_OFF && os.led_style == 1 && lcd_bg == 0x408cfa);
@@ -11004,6 +11009,7 @@ static void test_prefs(const char *shot_dir) {
         CHECK(os.start_full);
         prefs_startup(&os);
         CHECK(os.full_level);
+        *strrchr(line, ',') = 0; // (USB 48 kHz's)
         *strrchr(line, ',') = 0; // settings saved before it: OFF
         prefs_load_line(&os, line);
         CHECK(!os.start_full);
@@ -11101,6 +11107,30 @@ static void test_prefs(const char *shot_dir) {
     }
     in.encoder = 1;
     frame(&in);
+    { // USB 48 kHz (under USB Audio Out): OFF to start; the port is set only when it changes; kept with the settings
+        CHECK(os.usb48 == 0);
+        usb48_calls = 0, os.set_usb48 = count_usb48;
+        os.cursor_prefs = 6;
+        struct input t = blank();
+        t.encoder_press = 1;
+        frame(&t);
+        CHECK(os.cursor_prefs == 28); // PF_USB48
+        t = blank(), t.encoder = -1;
+        frame(&t);
+        CHECK(usb48_calls == 0);
+        t.encoder = 1;
+        frame(&t), frame(&t);
+        CHECK(os.usb48 == 1 && usb48_calls == 1);
+        char line[200];
+        prefs_save_line(&os, line, sizeof line);
+        os.usb48 = 0;
+        prefs_load_line(&os, line);
+        CHECK(os.usb48 == 1);
+        *strrchr(line, ',') = 0; // settings saved before it: OFF
+        prefs_load_line(&os, line);
+        CHECK(os.usb48 == 0);
+        os.set_usb48 = 0;
+    }
     { // ASR-10 Look: ON to start; OFF draws the Effects pages in the MPC's colours, kept with the settings
         CHECK(os.asr_look_off == 0);
         os.cursor_prefs = 24; // PF_ASRLOOK
@@ -11610,6 +11640,7 @@ static void test_zoomed_wave(const char *shot_dir) {
     frame(&in);
     if (shot_dir) write_shot(shot_dir, "zoom_left");
     os.zoom = 0;
+    *strrchr(line, ',') = 0; // (USB 48 kHz's)
     *strrchr(line, ',') = 0; // (Start Full Level's)
     *strrchr(line, ',') = 0;
     prefs_load_line(&os, line);

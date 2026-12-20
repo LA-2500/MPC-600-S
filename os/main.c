@@ -78,6 +78,19 @@ static void audio_poll(void) {
         }
         timing_logged = tn.tv_sec, skips_logged = sk;
     }
+    { // the USB input's rate, each time it changes: 48 kHz when the host picks it
+        static unsigned logged_rate;
+        int host;
+        unsigned fr, card, rate = alsa_out_usb_in(&fr, &card, &host);
+        if (rate && rate != logged_rate) {
+            char line[64];
+            struct timespec tn;
+            clock_gettime(CLOCK_MONOTONIC, &tn);
+            snprintf(line, sizeof line, "t=%lds USB in: %u Hz", (long)tn.tv_sec, rate);
+            log_line(line);
+            logged_rate = rate;
+        }
+    }
     static unsigned xr, gt, pb, rj, lt, ui, uo;
     static int spk = -2;
     static time_t logged;
@@ -138,26 +151,28 @@ static long mem_available(void) {
     return kb * 1024;
 }
 
-// USB individual outs: the outs' USB device put on the port or taken off, in a thread (it takes
-// a couple of seconds), as many times as the setting changes while it works; then the engine's
-// outputs fed to it or not. os.usb_outs_state says how it went: 1 on, 0 off, -1 failed.
+// USB individual outs and USB 48 kHz: the USB port set as both settings say, in a thread (it takes
+// a couple of seconds), as many times as they change while it works; then the engine's outputs fed
+// to the outs or not. os.usb_outs_state and os.usb48_state say how it went: 1 on, 0 off, -1 failed.
 static atomic_int outs_busy;
 static void *outs_worker(void *arg) {
     (void)arg;
     for (;;) {
-        int want = os.usb_outs;
+        int want = os.usb_outs, want48 = os.usb48, was = os.usb_outs_state, was48 = os.usb48_state;
         if (usbmode_card_away()) break; // USB DATA MODE has the port: left as it is
-        int rc = usbmode_outs(want, &os.input_src);
-        alsa_out_set_usb_outs(want && rc == 0);
-        os.usb_outs_state = !want ? 0 : rc == 0 ? 1 : -1;
-        log_line(!want ? "USB Indiv Out: off" : rc == 0 ? "USB Indiv Out: on" : "USB Indiv Out: could not start");
-        if (want == os.usb_outs) break; // changed again meanwhile: once more
+        int rc = usbmode_port(want, want48, &os.input_src);
+        alsa_out_set_usb_outs(want && !(rc & USBP_OUTS_FAILED));
+        os.usb_outs_state = !want ? 0 : rc & USBP_OUTS_FAILED ? -1 : 1;
+        os.usb48_state = !want48 ? 0 : rc & USBP_RATE_FAILED ? -1 : 1;
+        if (want || was) log_line(!want ? "USB Indiv Out: off" : os.usb_outs_state > 0 ? "USB Indiv Out: on" : "USB Indiv Out: could not start");
+        if (want48 || was48) log_line(!want48 ? "USB 48 kHz: off" : os.usb48_state > 0 ? "USB 48 kHz: on" : "USB 48 kHz: could not start");
+        if (want == os.usb_outs && want48 == os.usb48) break; // changed again meanwhile: once more
     }
     atomic_store(&outs_busy, 0);
     return 0;
 }
 static void set_usb_outs(int on) {
-    (void)on; // read from os.usb_outs by the worker, which may already be running
+    (void)on; // read from os.usb_outs and os.usb48 by the worker, which may already be running
     if (atomic_exchange(&outs_busy, 1)) return;
     pthread_t t;
     if (pthread_create(&t, 0, outs_worker, 0) == 0) pthread_detach(t);
@@ -227,7 +242,8 @@ int main(int argc, char **argv) {
     if (!failed) {
         os.set_usb_outs = set_usb_outs;
         os.set_outs_mix = alsa_out_set_outs_mix;
-        if (os.usb_outs) set_usb_outs(1); // the outs' USB device, as last set
+        os.set_usb48 = set_usb_outs; // the same worker
+        if (os.usb_outs || os.usb48) set_usb_outs(1); // the USB port, as last set
     }
     panel_set_bicolour_style(os.led_style);
     static char power_status[32];
@@ -238,9 +254,9 @@ int main(int argc, char **argv) {
     os.power_off = power_off;
     if (power_keys > 0) os.power_pressed = power_key_pressed;
     int rc = panel_run(os_frame, &os);
-    // The stock gadget as the stock app knows it: the outs' device off before it starts again.
+    // The stock gadget as the stock app knows it: the outs and 48 kHz off before it starts again.
     for (int i = 0; i < 50 && atomic_load(&outs_busy); i++) usleep(100 * 1000);
-    if (!failed && os.usb_outs_state == 1 && !usbmode_card_away()) usbmode_outs(0, &os.input_src);
+    if (!failed && (os.usb_outs_state || os.usb48_state) && !usbmode_card_away()) usbmode_port(0, 0, &os.input_src);
     if (!failed) {
         char line[64];
         snprintf(line, sizeof line, "exit, dropouts: %u", alsa_out_xruns());
