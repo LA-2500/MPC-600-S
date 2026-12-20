@@ -205,7 +205,7 @@
 </table>
 
 <h2>Playing the Pads</h2>
-<p>Pads play the active track&rsquo;s program, through that track&rsquo;s mixer channel. <strong>Full Level</strong> (<span class="key">SHIFT + Pad 1</span>) plays every hit at full velocity.</p>
+<p>Pads play the active track&rsquo;s program, through that track&rsquo;s mixer channel. <strong>Full Level</strong> (<span class="key">SHIFT + Pad 1</span>) plays every hit at full velocity. To have it on at every power-on, set <strong>Start Full Level</strong> on Additional Settings to ON.</p>
 <h3>16 Levels</h3>
 <p><span class="key">LEVELS</span> lays one sound across the 16 pads: <strong>Velocity</strong> (pad 1 softest to pad 16 hardest), then <strong>Tune</strong> (a chromatic scale, the root pad playing the sound&rsquo;s own pitch), then off. <span class="key">SHIFT + LEVELS</span> opens its page, where you choose the type, the sound and the root (A08 by default). In Tune, <span class="key">PAD BANK</span> reaches further up and down: 128 tunings in all. On a MIDI track (or with Local Mode off) the levels go out over MIDI: Velocity sends the sound&rsquo;s note at 16 velocities, Tune sends its note moved a semitone a pad from the root.</p>
 
@@ -1495,6 +1495,7 @@
   <li><strong>Start Bars</strong>: the length of every sequence at power-on (default 2).</li>
   <li><strong>Start TC</strong>: Timing Correct at power-on (default 1/16 NOTE). Note Repeat starts at the same value (1/64 and 1/64T start it at 1/32 and 1/32T, OFF at 1/16).</li>
   <li><strong>Start Swing</strong>: swing at power-on (default 50%).</li>
+  <li><strong>Start Full Level</strong>: OFF (default) or ON. ON, Full Level is already on at power-on (and after New Project); <span class="key">SHIFT + Pad 1</span> still turns it off and on. Changing this setting does not change Full Level until then.</li>
 </ul>
 <p>Page 2:</p>
 <ul>

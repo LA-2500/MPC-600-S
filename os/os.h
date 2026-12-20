@@ -515,6 +515,7 @@ struct os {
     int pad_level[16];            // how hard each pad is pressed now (0 up), for the pad lights
     int pads_lit;
     int wave_left;                // Zoomed Wave (Additional Settings): the start at the left edge, not the point moved in the middle
+    int start_full;               // Start Full Level (Additional Settings): Full Level on at power-on
     int sample_lights;           // Lights to Sample (Additional Settings): the pads show their sounds, over Pad Lights
     int light_slot[16];          // for it: 1 + the engine slot each pad showed last (0 none),
     unsigned light_hits[16];     // its note count then,

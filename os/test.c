@@ -10921,6 +10921,7 @@ static void test_status_lights(void) {
     os.sample_lights = 0;
     prefs_load_line(&os, line);
     CHECK(os.sample_lights == 1);
+    *strrchr(line, ',') = 0; // (Start Full Level's)
     *strrchr(line, ',') = 0; // (Zoomed Wave's)
     *strrchr(line, ',') = 0;
     prefs_load_line(&os, line);
@@ -10982,6 +10983,34 @@ static void test_prefs(const char *shot_dir) {
         w.encoder = -1;
         frame(&w);
         CHECK(os.usb_out == 0);
+    }
+    { // Start Full Level (under Start Swing): OFF to start; ON, Full Level is on from power-on
+        os.full_level = 0;
+        CHECK(!os.start_full);
+        prefs_startup(&os);
+        CHECK(!os.full_level);
+        os.cursor_prefs = 10; // Start Swing: the wheel pushed goes to it
+        struct input w = blank();
+        w.encoder_press = 1;
+        frame(&w);
+        CHECK(os.cursor_prefs == 27);
+        w = blank(), w.encoder = 1;
+        frame(&w);
+        CHECK(os.start_full && !os.full_level); // only at power-on
+        char line[200];
+        prefs_save_line(&os, line, sizeof line);
+        os.start_full = 0;
+        prefs_load_line(&os, line);
+        CHECK(os.start_full);
+        prefs_startup(&os);
+        CHECK(os.full_level);
+        *strrchr(line, ',') = 0; // settings saved before it: OFF
+        prefs_load_line(&os, line);
+        CHECK(!os.start_full);
+        prefs_load_line(&os, line);
+        os.full_level = 1, prefs_startup(&os); // OFF: New Project leaves it as it is
+        CHECK(os.full_level);
+        os.full_level = 0;
     }
     os.cursor_prefs = 3; // Screen: the MPC60's green
     in.encoder = 1;
@@ -11581,6 +11610,7 @@ static void test_zoomed_wave(const char *shot_dir) {
     frame(&in);
     if (shot_dir) write_shot(shot_dir, "zoom_left");
     os.zoom = 0;
+    *strrchr(line, ',') = 0; // (Start Full Level's)
     *strrchr(line, ',') = 0;
     prefs_load_line(&os, line);
     CHECK(os.wave_left == 0);

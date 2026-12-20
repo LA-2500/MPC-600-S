@@ -19,7 +19,7 @@ static const int RES_ORDER[SEQ_RES_COUNT] = {SEQ_RES_MPC3000, SEQ_RES_MPC60, SEQ
 enum { PF_BUTTONS, PF_PADS, PF_THRESH, PF_SCREEN, PF_LAYOUT, PF_RES, PF_USBOUT, PF_BPM, PF_BARS, PF_TC, PF_SWING, // page 1
        PF_LOOPCONV, PF_AUTOROOT, PF_RATE, PF_BITS, PF_AA, PF_NORM, PF_THRU, PF_MODE, PF_KNOB, PF_MUTE, // page 2
        PF_OUTSDAW, PF_ROUTING, PF_WHEEL, PF_ASRLOOK, // page 3
-       PF_SAMPLIGHTS, PF_WAVE, PF_FIELDS }; // page 1, under Pad Lights and Layout
+       PF_SAMPLIGHTS, PF_WAVE, PF_FULL, PF_FIELDS }; // page 1, under Pad Lights, Layout and Start Swing
 static const char *const MODES[REC_MODES] = {"STEREO", "MONO LFT", "MONO RGT", "MONO LR"};
 static const int BITS[] = {4, 8, 12, 16};
 static const char *const KNOB_NAMES[KNOB_MODES] = {"CATCH", "JUMP", "SCALE"};
@@ -80,6 +80,7 @@ static void change(struct os *s, int f, int d, int shift) {
     case PF_PADS: s->pad_lights = clampi(s->pad_lights + d, 0, PAD_LIGHTS - 1); break;
     case PF_SAMPLIGHTS: s->sample_lights = d > 0; return; // OFF (to start)
     case PF_WAVE: s->wave_left = d > 0; return; // CENTER (to start) or LEFT
+    case PF_FULL: s->start_full = d > 0; return; // OFF (to start): Full Level (SHIFT + Pad 1) as it is at power-on
     case PF_THRESH: s->pad_threshold = clampi(s->pad_threshold + d, 1, 60); break;
     case PF_USBOUT: s->usb_out = d > 0; return;
     case PF_RES:
@@ -132,7 +133,7 @@ static void change(struct os *s, int f, int d, int shift) {
 struct pf_line { int f; const char *text; };
 static const struct pf_line PAGE1[] = {
     PF_HEAD("Lights and Screen"), {PF_BUTTONS, 0}, {PF_PADS, 0}, {PF_SAMPLIGHTS, 0}, {PF_THRESH, 0}, {PF_SCREEN, 0}, {PF_LAYOUT, 0}, {PF_WAVE, 0},
-    PF_HEAD("Sequencer"), {PF_RES, 0}, {PF_BPM, 0}, {PF_BARS, 0}, {PF_TC, 0}, {PF_SWING, 0}, {PF_MUTE, 0},
+    PF_HEAD("Sequencer"), {PF_RES, 0}, {PF_BPM, 0}, {PF_BARS, 0}, {PF_TC, 0}, {PF_SWING, 0}, {PF_FULL, 0}, {PF_MUTE, 0},
     PF_HEAD("Knobs and Wheel"), {PF_KNOB, 0}, {PF_WHEEL, 0}, {-1, 0}};
 static const struct pf_line PAGE2[] = {
     PF_HEAD("Recording Preferences"), {PF_RATE, 0}, {PF_BITS, 0}, {PF_AA, 0}, {PF_NORM, 0}, {PF_THRU, 0}, {PF_MODE, 0},
@@ -198,7 +199,7 @@ void prefs_frame(struct os *s, struct ui *u, const struct input *in) {
     const char *labels[PF_FIELDS] = {"Button Lights", "Pad Lights", "Pad Thresh", "Screen", "Layout", "Sequencer Res", "USB Audio Out", "Start BPM", "Start Bars",
                                      "Start TC", "Start Swing", "Loop Conv", "Root Auto-Detect", "Sample Rate", "Bit Rate", "Anti-Aliasing",
                                      "Normalize", "Input Thru", "Rec Mode", "Knob Mode", "Track Mute",
-                                     "Outs to DAW", "FX Routing", "Wheel Turn", "ASR-10 Look", "Lights to Sample", "Zoomed Wave"};
+                                     "Outs to DAW", "FX Routing", "Wheel Turn", "ASR-10 Look", "Lights to Sample", "Zoomed Wave", "Start Full Level"};
     char bpm[12], sw[8], bars[8], thresh[8], rate[16], bits[8], res[24];
     snprintf(thresh, sizeof thresh, "%d", s->pad_threshold);
     snprintf(bars, sizeof bars, "%d", s->start_bars);
@@ -216,7 +217,7 @@ void prefs_frame(struct os *s, struct ui *u, const struct input *in) {
                                      s->start_thru ? "ALWAYS ON" : "OFF", MODES[s->start_mode], KNOB_NAMES[s->knob_mode],
                                      s->seq.mute_next ? "NEXT NOTE" : "AT ONCE", s->outs_daw ? "ON" : "OFF",
                                      s->fx_routing == ROUTE_RACK ? "V2.2" : "CLASSIC", s->wheel_fields ? "FIELD" : "VALUE", s->asr_look_off ? "OFF" : "ON",
-                                     s->sample_lights ? "ON" : "OFF", s->wave_left ? "LEFT" : "CENTER"};
+                                     s->sample_lights ? "ON" : "OFF", s->wave_left ? "LEFT" : "CENTER", s->start_full ? "ON" : "OFF"};
     // Small lines: 10 pixels apart, the values in a column of their own; a note after some.
     const int vx = LCD_X + 17 * 6; // past the longest label
     int y = CELL_H + 2;
@@ -343,17 +344,18 @@ void prefs_pad_lights(struct os *s, struct ui *u) {
 }
 
 void prefs_save_line(const struct os *s, char *b, size_t n) {
-    snprintf(b, n, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,1,%d,%d,%d,%d,%d", s->button_lights, s->pad_lights, s->seq.res,
+    snprintf(b, n, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,1,%d,%d,%d,%d,%d,%d", s->button_lights, s->pad_lights, s->seq.res,
              s->screen_scheme, s->start_bpm10, s->start_tc, s->start_swing, s->start_bars, s->inst_gain, s->inst_bright,
              s->pad_threshold, s->loop_conv, s->start_rate, s->start_bits, s->start_aa, s->start_norm, s->start_thru, s->start_mode,
-             s->auto_root, s->knob_mode, s->usb_out, s->layout, s->usb_outs, s->outs_by_track, s->outs_keep, s->outs_layout, s->seq.mute_next, s->outs_daw, s->wheel_fields, s->fx_routing == ROUTE_CLASSIC ? 2 : 1, s->asr_look_off ? 2 : 1, s->sample_lights ? 1 : 0, s->wave_left ? 1 : 0);
+             s->auto_root, s->knob_mode, s->usb_out, s->layout, s->usb_outs, s->outs_by_track, s->outs_keep, s->outs_layout, s->seq.mute_next, s->outs_daw, s->wheel_fields, s->fx_routing == ROUTE_CLASSIC ? 2 : 1, s->asr_look_off ? 2 : 1, s->sample_lights ? 1 : 0, s->wave_left ? 1 : 0, s->start_full ? 1 : 0);
 }
 
 void prefs_load_line(struct os *s, const char *line) {
-    int v[34];
-    int got = sscanf(line, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3],
+    int v[35];
+    int got = sscanf(line, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3],
                      &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &v[12], &v[13], &v[14], &v[15], &v[16], &v[17], &v[18],
-                     &v[19], &v[20], &v[21], &v[22], &v[23], &v[24], &v[25], &v[26], &v[27], &v[28], &v[29], &v[30], &v[31], &v[32], &v[33]);
+                     &v[19], &v[20], &v[21], &v[22], &v[23], &v[24], &v[25], &v[26], &v[27], &v[28], &v[29], &v[30], &v[31], &v[32], &v[33], &v[34]);
+    s->start_full = got >= 35 && v[34] == 1; // OFF, the default
     s->wave_left = got >= 34 && v[33] == 1; // CENTER, the default
     s->sample_lights = got >= 33 && v[32] == 1; // OFF, the default, in settings saved before it
     // Track Mute: as saved from 2.0K on (the ,1 at the end). Before, AT ONCE was saved whether
@@ -399,8 +401,9 @@ void prefs_load_line(struct os *s, const char *line) {
 }
 
 // At power-on: every sequence at Start BPM and Start Bars (all empty then), and Timing Correct
-// (and Note Repeat's rate with it) and swing as set.
+// (and Note Repeat's rate with it) and swing as set; Full Level on if Start Full Level is.
 void prefs_startup(struct os *s) {
+    if (s->start_full) s->full_level = 1; // OFF leaves it: off at power-on, as it was at New Project
     struct seq *sq = &s->seq;
     pthread_mutex_lock(&sq->lock);
     for (int i = 0; i < SEQ_COUNT; i++) sq->sequence[i].tempo10 = s->start_bpm10, sq->sequence[i].bars = s->start_bars;
