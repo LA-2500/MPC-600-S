@@ -655,6 +655,8 @@ static struct {
     int style; // two-colour buttons: 0 both colours, 1 the first, 2 the second
     unsigned char pad[16][3];
     int pad_known[16];
+    int pad_again[16];        // times left to send a pad's colour again (see lights_again)
+    long long pad_again_ms[16]; // and when
     unsigned char button[IN_N];
     int button_known[IN_N];
     int left, right, track, powered;
@@ -707,14 +709,41 @@ static void lights_power(int on) {
     port.powered = on;
 }
 
+static void pad_send(int p) {
+    const unsigned char *c = port.pad[p];
+    unsigned char m[12] = {0xF0, 0x47, 0x7F, 0x5C, 0x65, 0x00, 0x04, (unsigned char)p, c[0], c[1], c[2], 0xF7};
+    port_send(m, 12);
+}
+
+// A pad's colour goes out once, when it changes, so one the panel missed stayed wrong until the
+// next change (a pad left bright after its flash). Each is sent twice more, PAD_AGAIN_MS apart, once it
+// has settled. How long until the next is due, 0 with none to come.
+#define PAD_AGAIN_MS 120
+#define PAD_AGAIN 2
+static int lights_again(void) {
+    long long now = clock_ms();
+    int wait = 0;
+    for (int p = 0; p < 16; p++) {
+        if (!port.pad_again[p]) continue;
+        if (now >= port.pad_again_ms[p]) {
+            pad_send(p);
+            port.pad_again_ms[p] = now + PAD_AGAIN_MS;
+            if (!--port.pad_again[p]) continue;
+        }
+        int left = (int)(port.pad_again_ms[p] - now);
+        if (!wait || left < wait) wait = left;
+    }
+    return wait;
+}
+
 static void lights(const struct ui *u) {
     for (int i = 0; i < u->nled; i++) {
         int p = u->led[i].index;
         unsigned char rgb[3] = {u->led[i].r, u->led[i].g, u->led[i].b};
         if (port.pad_known[p] && !memcmp(port.pad[p], rgb, 3)) continue;
-        unsigned char m[12] = {0xF0, 0x47, 0x7F, 0x5C, 0x65, 0x00, 0x04, (unsigned char)p, rgb[0], rgb[1], rgb[2], 0xF7};
-        port_send(m, 12);
         memcpy(port.pad[p], rgb, 3), port.pad_known[p] = 1;
+        pad_send(p);
+        port.pad_again[p] = PAD_AGAIN, port.pad_again_ms[p] = clock_ms() + PAD_AGAIN_MS;
     }
     for (int b = 0; b < IN_N; b++) {
         if (!(u->button_mask >> b & 1)) continue;
@@ -966,6 +995,8 @@ int panel_run(ui_frame frame, void *state) {
             // frame does not read, as on the title page, must not spin).
             struct pollfd pfd[9] = {{.fd = rq.wake[0], .events = POLLIN}};
             int npfd = 1;
+            int again = lights_again(); // pad colours to send again
+            if (again && again < wait) wait = again;
             int light = input_light_wait(&dev); // a light pad held with ERASE: look again when it counts
             if (light && light < wait) wait = light;
             if (extra_fds) {

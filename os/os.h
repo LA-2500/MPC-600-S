@@ -18,7 +18,7 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.3B"
+#define OS_NUMBER "2.3C"
 #define OS_VERSION "LA Version " OS_NUMBER " (12/20/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
@@ -277,6 +277,7 @@ struct os {
         int start_force, what;   // Resample: start at once (else at the threshold); 0 LIVE, 1 SEQUENCE
         int thru_record;         // Resample: Input Thru 0 MUTE, 1 RECORD (in the take)
     } rec_set[7]; // [3]: Stems, which has no recording settings; [4]: Resample; [5]: Live Looper; [6]: Auto Sampler
+    int record_last;             // the page SAMPLE REC opens: the last one of its own shown (0-3, 5)
     int record_page;             // which is shown: 0-1 SAMPLE REC, 2-3 Shift + SAMPLE REC, 4 Resample, 5 Live Looper
     // Live Looper: a take of one pass of the playing sequence, dropped onto the selected pad as it loops.
     int lp_state;                // LP_*
@@ -397,7 +398,7 @@ struct os {
     int zone_count, zone_cur, cursor_zones, zone_return;
     long long zone_clock0;                  // the engine clock when the sound started playing through
     int32_t zone_end_last;                  // where the last zone ends (K2 on Edit Zones), or 0: the sound's end
-    int zone_zoom;                          // Edit Zones' waveform zoom (SHIFT+B1 in, SHIFT+B2 out), 0 the whole sound
+    int zone_zoom;                          // Edit Zones' waveform zoom (SAMPLE or SHIFT + B1 in, B2 out), 0 the whole sound
     int zone_knob_zone;                     // Edit Zones: the zone K1 and K2 last caught on
     int zone_aud;                           // the zone a pad is playing on the prompt or Edit Zones, or -1
     int zone_dest, zone_mgrp;               // the assign prompt: 0 a new program, else 1 + an empty bank; mute group
@@ -418,6 +419,9 @@ struct os {
     int live_midi[16]; // channel << 8 | note sounding out of MIDI under each pad, or -1
     int erase_pad_note[16]; // the note each pad held with ERASE is erasing, or -1 (several pads at once)
     int erase_pad_tune[16], erase_pad_vel[16]; // and its 16 Levels level (SEQ_ANY: every level)
+    int sample_hold;   // SAMPLE pressed on Sample, Loop or Edit Zones and still down: a tap acts when let go
+    int sample_used;   // and it was held with something (B1/B2 zoom, a pad), so letting go does nothing
+    int sample_tap;    // this frame: SAMPLE tapped on the Sample screen (the first parameter)
     int erase_used;    // a pad was hit with ERASE held, so letting go of ERASE erases nothing more
     int erase_ask;     // the erase prompt for recorded fader moves: 0 closed, else 1 + the AUTO_* value
     int erase_this;    // whether that value itself has recorded moves (else only <All> is offered)
@@ -866,6 +870,7 @@ int os_save_settings(const struct os *s);
 // Zone Assign, in zones.c.
 void zones_defaults(struct os *s);
 void zones_open(struct os *s);
+int zones_editing(const struct os *s); // Edit Zones is showing
 void zones_frame(struct os *s, struct ui *u, const struct input *in);
 int zones_pad(struct os *s, struct ui *u, int slot);
 void os_column_peaks(const struct sample *sm, int64_t a, int64_t b, int *lo, int *hi); // frames [a, b): one waveform column // 1 when the hit marked a zone or started the sound

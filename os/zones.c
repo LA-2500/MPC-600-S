@@ -504,6 +504,10 @@ static void draw_wave(struct ui *u, const struct os *s) {
 #undef XPOS
 }
 
+int zones_editing(const struct os *s) {
+    return s->screen == OS_ZONES && s->zone_phase == ZP_EDIT;
+}
+
 void zones_frame(struct os *s, struct ui *u, const struct input *in) {
     const struct sample *sm = sound(s);
     int list[8], n;
@@ -530,7 +534,8 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
             assign(s, u);
         }
     } else if (s->zone_phase == ZP_EDIT) {
-        if (in->shift && (input_down(in, IN_B1) || input_down(in, IN_B2))) { // SHIFT+B1 zoom in, SHIFT+B2 out
+        int zooming = in->shift || (in->held & (1u << IN_SAMPLE)); // SAMPLE (as on Sample) or SHIFT held: B1 zooms in, B2 out
+        if (zooming && (input_down(in, IN_B1) || input_down(in, IN_B2))) {
             if (input_down(in, IN_B1) && s->zone_zoom < OS_ZOOM_MAX) s->zone_zoom++;
             if (input_down(in, IN_B2) && s->zone_zoom > 0) s->zone_zoom--;
             s->knob_caught[0] = s->knob_caught[1] = 0;
@@ -579,7 +584,7 @@ void zones_frame(struct os *s, struct ui *u, const struct input *in) {
         lcd_text(u, 0, KEY_ROW, "<Cancel>");
         lcd_text(u, 10, KEY_ROW, "<Edit>");
         lcd_text(u, 19, KEY_ROW, "<Do It>");
-    } else if (s->zone_phase == ZP_EDIT && in->shift) { // SHIFT held: the zoom keys
+    } else if (s->zone_phase == ZP_EDIT && (in->shift || (in->held & (1u << IN_SAMPLE)))) { // SHIFT or SAMPLE held: the zoom keys
         lcd_text(u, 0, KEY_ROW, "<Zoom +>");
         lcd_text(u, 9, KEY_ROW, "<Zoom ->");
         lcd_text(u, 20, KEY_ROW, "<Done>");

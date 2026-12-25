@@ -1863,7 +1863,7 @@ static void handle_sample_screen(struct os *s, const struct ui *u, const struct 
         if (on_do) zone_op(s, u);
         else press_tab(s, 2);
     }
-    if (input_down(in, IN_SAMPLE) && !in->shift) first_frame(s); // pressed again: the first parameter
+    if (s->sample_tap) first_frame(s); // pressed again: the first parameter
 
     if (input_down(in, IN_CHOP) && in->shift)
         toggle(s, u, offsetof(struct pad_params, gate), "Note On: On", "Note On: Off");
@@ -2397,6 +2397,12 @@ static void handle_loop_screen(struct os *s, const struct ui *u, const struct in
         int last = s->fader_last, now = in->fader;
         s->fader_last = now;
         const struct param *d = s->cursor_loop == 1 || s->cursor_loop == 2 ? &LOOP_PARAMS[s->cursor_loop - 1] : 0;
+        int fine = zoom_step(s, pad);
+        if (d && pad->s && fine && last >= 0) { // zoomed: fine steps from where the point is, as the knobs
+            loop_set(s, d, *param_ptr(&pad->p, d) + (now - last) * fine);
+            s->fader_caught = 0;
+            return;
+        }
         int pos = d && pad->s ? catch_value(s, &s->fader_caught, last, now, knob_position(d, pad)) : -1;
         if (pos >= 0) loop_set(s, d, (int)((int64_t)param_max(d, pad) * pos / 127));
     }
@@ -3321,6 +3327,20 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
             else if (s->screen == OS_INFX) infx_cursor_effect(s); // pressed again: Effect #
             else infx_open(s);
         }
+        s->sample_tap = 0;
+        // Where SAMPLE is held to zoom or to pick a pad, a tap of it acts when it is let go.
+        int holds = s->screen == OS_SAMPLE || s->screen == OS_LOOP || zones_editing(s), sample = 0;
+        if (input_down(in, IN_SAMPLE) && !in->shift) {
+            if (holds) s->sample_hold = 1, s->sample_used = 0;
+            else sample = 1;
+        }
+        if (s->sample_hold) {
+            int used = (in->down & ~(1u << IN_SAMPLE)) || in->encoder || in->shift || !holds;
+            for (int i = 0; i < 16; i++) used |= in->pad_hit[i] > 0;
+            if (used) s->sample_used = 1;
+            if (in->up & (1u << IN_SAMPLE)) sample = !s->sample_used;
+            if (!(in->held & (1u << IN_SAMPLE))) s->sample_hold = 0;
+        }
         if (input_down(in, IN_SEQ)) {
             if (in->shift) step_open(s);
             else seq_go_main(s);
@@ -3330,11 +3350,12 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
             if (type == TRACK_MIDI) toast(s, u, "MIDI track: no program");
             else if (s->screen == OS_PROGRAM) s->cursor_program = 0; // pressed again: the first field
             else s->screen = OS_PROGRAM;
-        } else if (input_down(in, IN_SAMPLE) && !in->shift) {
+        } else if (sample) {
             // On an S600 track SAMPLE opens the S600 screen (its <Trim> shows the Sample screen).
             if (s->screen == OS_S600) s600_open(s); // pressed again: the page's first field
             else if (os_plays_s600(s)) s600_open(s);
             else if (s->screen != OS_SAMPLE) s->screen = OS_SAMPLE;
+            else s->sample_tap = 1; // pressed again: the first parameter
         } else if (input_down(in, IN_SAMPLE_SELECT) && !in->shift) {
             open_browser(s, u);
         } else if (input_down(in, IN_SAMPLE_SELECT) && in->shift) { // Save/Load, ready to save the pad's sound
@@ -3478,6 +3499,7 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
         break;
     case OS_RECORD:
         record_frame(s, u, in);
+        if (s->screen == OS_RECORD && s->record_page != 4 && s->record_page != 6) s->record_last = s->record_page; // SAMPLE REC comes back to it
         break;
     case OS_REPEAT:
         seq_repeat_frame(s, u, in);

@@ -125,16 +125,15 @@ int record_classic(int *out) {
     return NCLASSIC;
 }
 
-// SAMPLE REC: opens Sample New Sound, then flips between it and Audiotrack Record.
-// SAMPLE REC: Sample New Sound, then each press the next of Audiotrack Record, Convert Sample
-// and Stems, and round again.
+// SAMPLE REC: the recording page last shown (Sample New Sound to start; Live Looper too), then
+// each press the next of Sample New Sound, Audiotrack Record, Convert Sample and Stems, round again.
 void record_open(struct os *s) {
     if (s->screen == OS_RECORD) {
         s->record_page = s->record_page >= 3 ? 0 : s->record_page + 1;
     } else {
         s->record_return = s->screen;
         s->screen = OS_RECORD;
-        s->record_page = 0;
+        s->record_page = s->record_last;
     }
     s->cursor_record = 0;
 }

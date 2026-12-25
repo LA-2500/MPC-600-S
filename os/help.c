@@ -47,7 +47,7 @@ static const struct {
      "Loop on or off, and its points: K1 Loop St, K2 Loop End, K3 picks a Do.\n"
      "Find St and Find End search for where the loop joins most smoothly. X-Fade blends the "
      "join. Discard keeps Zone Start to Loop End.\f"
-     "Tips: hold SAMPLE and use B1/B2 to zoom on the join.\n"
+     "Tips: B1/B2 zoom on the join (with SAMPLE held too); zoomed, K1, K2 and the slider turn finer.\n"
      "Shift+LOOP turns Reverse on and off for the pad."},
     {OS_S600, -1, "S600",
      "An S600 program plays each pad as a two-oscillator synth: its sound and Layer 2, through "
@@ -228,7 +228,7 @@ static const struct {
      "Before <Do It>, the pads play the zones: pad 1 the first, on through the banks.\n"
      "B2 <Edit> opens Edit Zones: Zone picks a zone (or press its pad); K1 its Start, K2 its "
      "End (the next zone's start). The wheel moves them a millisecond a click, SHIFT+wheel 10. "
-     "SHIFT+B1 zooms in on the point, SHIFT+B2 out; zoomed, K1 and K2 turn finer. "
+     "Hold SAMPLE (or SHIFT): B1 zooms in on the point, B2 out; zoomed, K1 and K2 turn finer. "
      "B2 <Insert> splits the zone in two, B1 <Delete> "
      "takes its start out, B3 <Done> goes back to assign."},
     {OS_MULTI, 0, "MULTI: Keygroup",

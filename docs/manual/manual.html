@@ -70,7 +70,7 @@
   <div class="line">MIDI PRODUCTION CENTER</div>
   <div class="rule"></div>
   <div class="model">MPC 600 S</div>
-  <div class="ver">LA Version 2.3B &middot; for the Akai MPC Sample</div>
+  <div class="ver">LA Version 2.3C &middot; for the Akai MPC Sample</div>
   <div class="book">Operator&rsquo;s Manual</div>
   <div class="by">Copyright 1987&ndash;2027</div>
 </section>
@@ -106,7 +106,7 @@
 <p>It runs from the SD card. Nothing is flashed to the MPC Sample, and the original Akai software is left untouched: remove the card and the MPC Sample starts as it came.</p>
 
 <h2>Installing and Starting</h2>
-<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.3B.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
+<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.3C.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
 <ol>
   <li>Unzip it. Copy both the <span class="lcd">autorun</span> folder and the file <span class="lcd">autorun.sh</span> to the top level of an SD card (FAT32 or exFAT), unchanged.</li>
   <li>Akai firmware 1.4 and later: once, on the stock MPC Sample, press <span class="key">SHIFT + Pad 8</span> (MIDI Config) and turn on <strong>Dev Enhancements</strong>. At each start it then asks whether to run <span class="lcd">autorun.sh</span>: answer Yes. Firmware 1.3 needs neither.</li>
@@ -145,7 +145,7 @@
 </table>
 <h3>Knobs and the Slider Catch Up</h3>
 <p>The knobs and slider are absolute: each has a position. When you turn one, it does not change the value until it reaches the value&rsquo;s own position; from there it takes over. Nothing jumps when you first touch a control. This is <strong>Knob Mode</strong> CATCH, the way it starts; Additional Settings (Chapter 16) also has <strong>JUMP</strong>, where the value goes straight to the knob, and <strong>SCALE</strong>, where the value moves from where it is, in step with the knob, so the two meet at the ends of its travel.</p>
-<p>Zoomed in on a waveform (hold <span class="key">SAMPLE</span> and press <span class="key">B1</span> or <span class="key">B2</span>), the Zone and Loop point knobs change behaviour: they move the point from where it is, in fine steps of 1/127 of what is on screen. The zoomed view follows the point you moved last (Start or End, Loop St or Loop End) and keeps it in the middle of the screen, even at the very beginning or end of the sound, where the view runs on past it. To keep the start at the left edge instead, set <strong>Zoomed Wave</strong> to <span class="lcd">LEFT</span> on Additional Settings.</p>
+<p>Zoomed in on a waveform (hold <span class="key">SAMPLE</span> and press <span class="key">B1</span> or <span class="key">B2</span>, on Trim, the Loop page and Edit Zones; on the Loop page they zoom without it too), the Zone and Loop point knobs, and the Loop page&rsquo;s slider, change behaviour: they move the point from where it is, in fine steps of 1/127 of what is on screen. The zoomed view follows the point you moved last (Start or End, Loop St or Loop End) and keeps it in the middle of the screen, even at the very beginning or end of the sound, where the view runs on past it. To keep the start at the left edge instead, set <strong>Zoomed Wave</strong> to <span class="lcd">LEFT</span> on Additional Settings.</p>
 <h3>Page Buttons Count a Whole Press</h3>
 <p>The buttons that open pages (<span class="key">KNOB FX</span>, <span class="key">PAD FX</span>, <span class="key">MUTE</span>, <span class="key">LEVELS</span>, <span class="key">LOOP</span>, <span class="key">CHOP</span>, <span class="key">SAMPLE SELECT</span>, <span class="key">SEQ</span>, <span class="key">SAMPLE REC</span> and <span class="key">PAD BANK</span>) act when the button comes back up, and only after a whole press: down, then up, held between 12 ms and 4 seconds. The panel can send a button message nobody pressed; a lone one is ignored, so pages do not open by themselves. Anywhere, a release with no press before it is ignored, and a tap of <span class="key">ERASE</span> shorter than 12 ms (quicker than a finger) does not open the Erase page. Buttons that are held or keep time (<span class="key">SHIFT</span>, <span class="key">SAMPLE</span>, <span class="key">ERASE</span> held with pads, <span class="key">NOTE REPEAT</span>, <span class="key">B1</span>&ndash;<span class="key">B3</span>, <span class="key">&minus;</span>/<span class="key">+</span> and the transport) still act the moment they are pressed.</p>
 <h3>Pressing a Page&rsquo;s Button Again</h3>
@@ -177,7 +177,7 @@
   <tr><td class="key">SEQ</td><td>The main sequence page</td><td>Step Edit</td></tr>
   <tr><td class="key">SAMPLE</td><td>The sound&rsquo;s settings (or the S600 pages on an S600 program)</td><td>Program Config</td></tr>
   <tr><td class="key">SAMPLE SELECT</td><td>Load files: every file is listed; WAV and .SND load onto the pad, any other file (XPM, PGM, project, sequence, MIDI) loads through LOAD, its questions first, then back to Sample Select</td><td>Save/Load, ready to save the pad&rsquo;s sound</td></tr>
-  <tr><td class="key">SAMPLE REC</td><td>Sample New Sound, then Audiotrack Record, Convert Sample, Stems</td><td>Help (main page: back a bar)</td></tr>
+  <tr><td class="key">SAMPLE REC</td><td>The recording page last used (Sample New Sound at power-on), then each press the next: Sample New Sound, Audiotrack Record, Convert Sample, Stems</td><td>Help (main page: back a bar)</td></tr>
   <tr><td class="key">SEQ REC</td><td>Arm recording: OVERDUB, REC, off</td><td>Help page 2 (main page: on a bar)</td></tr>
   <tr><td class="key">PLAY</td><td>Play from the start; pressed again while playing, back to the start</td><td>Continue from where it stopped</td></tr>
   <tr><td class="key">STOP</td><td>Stop; twice quickly stops every sound</td><td>Stop and return to the start</td></tr>
@@ -282,7 +282,7 @@
 <p>The MPC 600 S records audio onto a pad in time with the sequence, so a vocal, a guitar or a synth part plays back with the music as an audio track. The take is an ordinary sound on a pad, started by a note at the beginning of a track, so it can be edited, effected, warped and mixed like any other.</p>
 <h3>Recording an Audio Track</h3>
 <ol>
-  <li>Press <span class="key">SAMPLE REC</span> twice for the <strong>Audiotrack Record</strong> page.</li>
+  <li>Press <span class="key">SAMPLE REC</span> until the <strong>Audiotrack Record</strong> page shows.</li>
   <li>Set the Input (LINE or MIC), the Mode (stereo or one of the mono choices), Count In (2 bars by default, or 1) and Length.</li>
   <li>Select the track the take should go on, on the main page beforehand (a DRUM track).</li>
   <li>Press <span class="key">&lt;Rec&gt;</span>. The sequence plays from its start after the count-in, and the take begins exactly on the first beat of bar 1.</li>
@@ -866,7 +866,7 @@
 <h1 class="chapter" id="ch11"><small>Chapter 11</small>Sampling: Sample Rate and Bit Depth</h1>
 
 <h2>The Recording Pages</h2>
-<p><span class="key">SAMPLE REC</span> steps through four pages: <strong>Sample New Sound</strong>, <strong>Audiotrack Record</strong>, <strong>Convert Sample</strong> and <strong>Stems</strong>. <span class="key">SHIFT + Pad 11</span> opens <strong>Resample</strong>.</p>
+<p><span class="key">SAMPLE REC</span> steps through four pages: <strong>Sample New Sound</strong>, <strong>Audiotrack Record</strong>, <strong>Convert Sample</strong> and <strong>Stems</strong>. From another page, it opens the one last used, Live Looper included. <span class="key">SHIFT + Pad 11</span> opens <strong>Resample</strong>.</p>
 {{shot:record|Sample New Sound}}
 <table>
   <tr><th>Field</th><th>What it does</th></tr>
@@ -1025,7 +1025,7 @@
   <tr><td>Wheel</td><td>Moves Start or End a millisecond a click; with <span class="key">SHIFT</span>, 10</td></tr>
   <tr><td><span class="key">B1 &lt;Delete&gt;</span></td><td>Takes the zone&rsquo;s start out: it joins the zone before</td></tr>
   <tr><td><span class="key">B2 &lt;Insert&gt;</span></td><td>Splits the zone in two at its middle; the new zone is picked, ready to move</td></tr>
-  <tr><td><span class="key">SHIFT + B1</span> / <span class="key">SHIFT + B2</span></td><td>Zoom in / out (x2 a press, shown by the pad&rsquo;s name), centred on the Start or End the cursor is on (or with the zone&rsquo;s start at the left: Zoomed Wave, Additional Settings); zoomed, <span class="key">K1</span> and <span class="key">K2</span> turn finer, a 127th of the view a step</td></tr>
+  <tr><td><span class="key">SAMPLE</span> or <span class="key">SHIFT</span> held + <span class="key">B1</span> / <span class="key">B2</span></td><td>Zoom in / out (x2 a press, shown by the pad&rsquo;s name), centred on the Start or End the cursor is on (or with the zone&rsquo;s start at the left: Zoomed Wave, Additional Settings); zoomed, <span class="key">K1</span> and <span class="key">K2</span> turn finer, a 127th of the view a step</td></tr>
   <tr><td><span class="key">B3 &lt;Done&gt;</span></td><td>Back to where they go</td></tr>
 </table>
 <p>The knobs catch up, as everywhere: each takes over once it reaches where the point is.</p>

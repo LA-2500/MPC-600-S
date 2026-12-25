@@ -555,6 +555,10 @@ static void tap(int button) {
     struct input in = blank();
     in.down = in.held = 1u << button;
     frame(&in);
+    if (button != IN_SAMPLE) return;
+    in = blank(); // SAMPLE acts when it is let go on the pages where it is held to zoom
+    in.up = 1u << button;
+    frame(&in);
 }
 
 static void shift_tap(int button) { // SHIFT held, the button pressed
@@ -7307,6 +7311,21 @@ static void test_sample_rec_cycle_and_pages(void) {
     int pages[5];
     for (int i = 0; i < 5; i++) tap(IN_SAMPLE_REC), pages[i] = os.record_page;
     CHECK(pages[0] == 0 && pages[1] == 1 && pages[2] == 2 && pages[3] == 3 && pages[4] == 0);
+    // From another page SAMPLE REC opens the one last shown, Live Looper too; not Resample.
+    tap(IN_SAMPLE_REC), tap(IN_B2);
+    CHECK(os.record_page == 5);
+    os.screen = OS_MAIN;
+    tap(IN_SAMPLE_REC);
+    CHECK(os.screen == OS_RECORD && os.record_page == 5);
+    os.screen = OS_MAIN;
+    record_open_resample(&os);
+    struct input still = blank();
+    frame(&still);
+    os.screen = OS_MAIN;
+    tap(IN_SAMPLE_REC);
+    CHECK(os.record_page == 5);
+    tap(IN_SAMPLE_REC);
+    CHECK(os.record_page == 0);
     // Shift + Pad 13: Trim.
     load_pad(0);
     struct input in = blank();
@@ -11737,6 +11756,73 @@ static void test_zoomed_knobs(void) {
     CHECK(os.pads[0].p.start == 10086);
 }
 
+static void hold_sample(int down, int up) { // SAMPLE held; `down` pressed with it, then all let go if `up`
+    struct input in = blank();
+    in.held = (1u << IN_SAMPLE) | (unsigned)down, in.down = (unsigned)down;
+    frame(&in);
+    if (!up) return;
+    in = blank(), in.up = 1u << IN_SAMPLE;
+    frame(&in);
+}
+
+// SAMPLE held zooms on Trim, Loop and Edit Zones and leaves the cursor and the page alone; tapped,
+// it goes where it always did.
+static void test_sample_hold_zoom(void) {
+    seq_fresh();
+    load_pad(0), load_pad(1);
+    os.screen = OS_SAMPLE, os.selected = 0, os.page = PAGE_TRIM, os.zoom = 0;
+    os.pads[0].p.start = 1000, os.pads[0].p.end = 30000;
+    os.frame_slot = 1; // on Zone End
+    hold_sample(1 << IN_SAMPLE, 0);
+    hold_sample(1 << IN_B1, 1);
+    CHECK(os.zoom == 1 && os.frame_slot == 1);
+    struct input in = blank();
+    in.encoder = 1;
+    frame(&in); // the wheel still moves the end
+    CHECK(os.pads[0].p.start == 1000 && os.pads[0].p.end > 30000);
+    tap(IN_SAMPLE); // a tap: the first parameter
+    CHECK(os.screen == OS_SAMPLE && os.frame_slot == 0);
+
+    os.screen = OS_LOOP, os.zoom = 0, os.cursor_loop = 2;
+    hold_sample(1 << IN_SAMPLE, 0);
+    CHECK(os.screen == OS_LOOP);
+    hold_sample(1 << IN_B1, 1);
+    CHECK(os.screen == OS_LOOP && os.zoom == 1 && os.cursor_loop == 2);
+    hold_sample(1 << IN_SAMPLE, 0);
+    in = blank();
+    in.held = 1u << IN_SAMPLE, in.pad_hit[1] = 100;
+    frame(&in); // SAMPLE + pad: selected, still on Loop
+    hold_sample(0, 1);
+    CHECK(os.screen == OS_LOOP && os.selected == 1);
+    // Zoomed, the slider moves the point in fine steps from where it is, as the knobs do.
+    os.zoom = 4, os.cursor_loop = 1, os.fader_last = 20;
+    os.pads[1].p.loop = 10000;
+    in = blank();
+    in.fader_moved = 1, in.fader = 22;
+    frame(&in);
+    CHECK(os.pads[1].p.loop == 10000 + 2 * ((44100 >> 4) / 127));
+    os.zoom = 0;
+    tap(IN_SAMPLE);
+    CHECK(os.screen == OS_SAMPLE);
+
+    os.selected = 0;
+    zones_open(&os);
+    os.zone_phase = ZP_EDIT, os.zone_count = 2, os.zone_start[0] = 0, os.zone_start[1] = 20000, os.zone_zoom = 0;
+    hold_sample(1 << IN_SAMPLE, 0);
+    hold_sample(1 << IN_B1, 1);
+    CHECK(os.screen == OS_ZONES && os.zone_zoom == 1 && os.zone_count == 2);
+    hold_sample(1 << IN_SAMPLE, 0);
+    hold_sample(1 << IN_B2, 1);
+    CHECK(os.zone_zoom == 0 && os.zone_count == 2 && os.zone_phase == ZP_EDIT);
+    tap(IN_SAMPLE);
+    CHECK(os.screen == OS_SAMPLE);
+    os.screen = OS_MAIN; // from another page at once, and its release does nothing more
+    os.frame_slot = 1;
+    tap(IN_SAMPLE);
+    CHECK(os.screen == OS_SAMPLE && os.frame_slot == 1);
+    seq_fresh();
+}
+
 // Zoomed Wave: CENTER has the point being set in the middle; LEFT the start at the left edge, or the
 // end just inside the right edge while an end out of reach is being set.
 static void test_zoomed_wave(const char *shot_dir) {
@@ -12832,6 +12918,7 @@ int main(int argc, char **argv) {
     test_now_seek();
     test_v22a(argc > 1 ? argv[1] : 0);
     test_zoomed_knobs();
+    test_sample_hold_zoom();
     test_zoomed_wave(argc > 1 ? argv[1] : 0);
     test_loop_in_sequence();
     test_swing_tables();
