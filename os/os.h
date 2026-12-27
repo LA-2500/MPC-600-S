@@ -18,7 +18,7 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.3D"
+#define OS_NUMBER "2.3E"
 #define OS_VERSION "LA Version " OS_NUMBER " (12/20/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
@@ -504,6 +504,7 @@ struct os {
     int cursor_step, step_return, step_armed;
     int step_grid, step_row;      // Step Edit's Grid view (Shift + SEQ again), and its selected pad row
     int step_mnote, step_mtop;    // the Grid on a MIDI track: the selected note, and the note on the top row
+    int tc_from_step;            // Timing Correct was opened from Step Edit: SHIFT + SEQ goes back to the same Now
     int step_rows8;               // the Grid shows 8 rows (taller), not 16 (SHIFT + B3)
     int grid_nudge, nudge_ticks;  // the Grid's Nudge window open (SHIFT + B2 on a note); ticks, - earlier + later
     // Warp: the page (0 Warp, 1 S-Series), its settings, the render under way and its result.
@@ -531,6 +532,7 @@ struct os {
     int pad_level[16];            // how hard each pad is pressed now (0 up), for the pad lights
     int pads_lit;
     int wave_left;                // Zoomed Wave (Additional Settings): the start at the left edge, not the point moved in the middle
+    int grid_wheel;               // Grid Wheel (Additional Settings 3): 0 ROWS (- and + step Now), 1 STEPS (- and + the row)
     int start_full;               // Start Full Level (Additional Settings): Full Level on at power-on
     int sample_lights;           // Lights to Sample (Additional Settings): the pads show their sounds, over Pad Lights
     int light_slot[16];          // for it: 1 + the engine slot each pad showed last (0 none),
@@ -699,6 +701,7 @@ void song_open(struct os *s);
 void song_frame(struct os *s, struct ui *u, const struct input *in);
 void song_pad(struct os *s, struct ui *u, int i);
 void step_open(struct os *s);
+int step_row_note(const struct os *s); // the note of the Grid's selected row, -1 when not on the Grid
 void step_frame(struct os *s, struct ui *u, const struct input *in);
 void step_grid_pad(struct os *s, int note, int tune, int vel); // the Grid: a pad selects its row
 void step_pad(struct os *s, int note, int tune, int vel, int more); // more: another note of the same press (a chord)

@@ -20,7 +20,8 @@ enum { PF_BUTTONS, PF_PADS, PF_THRESH, PF_SCREEN, PF_LAYOUT, PF_RES, PF_USBOUT, 
        PF_LOOPCONV, PF_AUTOROOT, PF_RATE, PF_BITS, PF_AA, PF_NORM, PF_THRU, PF_MODE, PF_KNOB, PF_MUTE, // page 2
        PF_OUTSDAW, PF_ROUTING, PF_WHEEL, PF_ASRLOOK, // page 3
        PF_SAMPLIGHTS, PF_WAVE, PF_FULL, // page 1, under Pad Lights, Layout and Start Swing
-       PF_USB48, PF_FIELDS }; // page 3, under USB Audio Out
+       PF_USB48, // page 3, under USB Audio Out
+       PF_GRIDWHEEL, PF_FIELDS }; // page 3, Step Edit
 static const char *const MODES[REC_MODES] = {"STEREO", "MONO LFT", "MONO RGT", "MONO LR"};
 static const int BITS[] = {4, 8, 12, 16};
 static const char *const KNOB_NAMES[KNOB_MODES] = {"CATCH", "JUMP", "SCALE"};
@@ -123,6 +124,7 @@ static void change(struct os *s, int f, int d, int shift) {
     case PF_ASRLOOK: s->asr_look_off = d < 0; return; // ON (to start): the Effects pages in the ASR-10's purple
     case PF_ROUTING: rack_routing(s, d > 0 ? ROUTE_CLASSIC : ROUTE_RACK); return; // SIMPLE (to start) or CLASSIC
     case PF_WHEEL: s->wheel_fields = d > 0; return; // VALUE (to start): SHIFT + turn moves the cursor; FIELD: the turn does
+    case PF_GRIDWHEEL: s->grid_wheel = d > 0; return; // ROWS (to start) or STEPS
     case PF_MUTE: // NEXT NOTE (to start) or AT ONCE
         pthread_mutex_lock(&s->seq.lock);
         s->seq.mute_next = d > 0;
@@ -146,7 +148,8 @@ static const struct pf_line PAGE2[] = {
     PF_HEAD("Sampling"), {PF_LOOPCONV, 0}, {PF_AUTOROOT, 0}, {-1, 0}};
 static const struct pf_line PAGE3[] = {
     PF_HEAD("USB Audio"), {PF_USBOUT, 0}, {PF_USB48, 0}, {PF_OUTSDAW, 0},
-    PF_HEAD("Effects"), {PF_ROUTING, 0}, {PF_ASRLOOK, 0}, {-1, 0}};
+    PF_HEAD("Effects"), {PF_ROUTING, 0}, {PF_ASRLOOK, 0},
+    PF_HEAD("Step Edit"), {PF_GRIDWHEEL, 0}, {-1, 0}};
 static const struct pf_line *const PAGES[3] = {PAGE1, PAGE2, PAGE3};
 
 // The fields of a page, in the cursor's order; how many.
@@ -205,7 +208,7 @@ void prefs_frame(struct os *s, struct ui *u, const struct input *in) {
     const char *labels[PF_FIELDS] = {"Button Lights", "Pad Lights", "Pad Thresh", "Screen", "Layout", "Sequencer Res", "USB Audio Out", "Start BPM", "Start Bars",
                                      "Start TC", "Start Swing", "Loop Conv", "Root Auto-Detect", "Sample Rate", "Bit Rate", "Anti-Aliasing",
                                      "Normalize", "Input Thru", "Rec Mode", "Knob Mode", "Track Mute",
-                                     "Outs to DAW", "FX Routing", "Wheel Turn", "ASR-10 Look", "Lights to Sample", "Zoomed Wave", "Start Full Level", "USB 48 kHz"};
+                                     "Outs to DAW", "FX Routing", "Wheel Turn", "ASR-10 Look", "Lights to Sample", "Zoomed Wave", "Start Full Level", "USB 48 kHz", "Grid Wheel"};
     char bpm[12], sw[8], bars[8], thresh[8], rate[16], bits[8], res[24];
     snprintf(thresh, sizeof thresh, "%d", s->pad_threshold);
     snprintf(bars, sizeof bars, "%d", s->start_bars);
@@ -224,7 +227,7 @@ void prefs_frame(struct os *s, struct ui *u, const struct input *in) {
                                      s->seq.mute_next ? "NEXT NOTE" : "AT ONCE", s->outs_daw ? "ON" : "OFF",
                                      s->fx_routing == ROUTE_RACK ? "V2.2" : "CLASSIC", s->wheel_fields ? "FIELD" : "VALUE", s->asr_look_off ? "OFF" : "ON",
                                      s->sample_lights ? "ON" : "OFF", s->wave_left ? "LEFT" : "CENTER", s->start_full ? "ON" : "OFF",
-                                     !s->usb48 ? "OFF" : s->usb48_state < 0 ? "ON (no USB)" : "ON"};
+                                     !s->usb48 ? "OFF" : s->usb48_state < 0 ? "ON (no USB)" : "ON", s->grid_wheel ? "STEPS" : "ROWS"};
     // Small lines: 10 pixels apart, the values in a column of their own; a note after some.
     const int vx = LCD_X + 17 * 6; // past the longest label
     int y = CELL_H + 2;
@@ -250,6 +253,7 @@ void prefs_frame(struct os *s, struct ui *u, const struct input *in) {
         if (f == PF_RES) snprintf(nb, sizeof nb, "%d PPQN", PPQN[s->seq.res]), note = nb;
         if (f == PF_WHEEL) note = s->wheel_fields ? "SHIFT+turn: the value" : "SHIFT+turn: next field";
         if (f == PF_ASRLOOK) note = s->asr_look_off ? "Effects pages in the MPC's colours" : "Effects pages in the ASR-10's purple";
+        if (f == PF_GRIDWHEEL) note = s->grid_wheel ? "Wheel: left / right. -/+: the row" : "Wheel: the row. -/+: left / right";
         if (f == PF_USB48) note = "ON (Beta): for Android, if it crackles";
         if (f == PF_OUTSDAW) note = "ON: the outputs' names go to the DAW";
         if (f == PF_ROUTING) note = s->fx_routing == ROUTE_RACK ? "Mixer K1-K3: sends A-C (Effects page)" : "Track FX: KNOB FX's nine sends";
@@ -356,17 +360,18 @@ void prefs_pad_lights(struct os *s, struct ui *u) {
 }
 
 void prefs_save_line(const struct os *s, char *b, size_t n) {
-    snprintf(b, n, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,1,%d,%d,%d,%d,%d,%d,%d", s->button_lights, s->pad_lights, s->seq.res,
+    snprintf(b, n, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,1,%d,%d,%d,%d,%d,%d,%d,%d", s->button_lights, s->pad_lights, s->seq.res,
              s->screen_scheme, s->start_bpm10, s->start_tc, s->start_swing, s->start_bars, s->inst_gain, s->inst_bright,
              s->pad_threshold, s->loop_conv, s->start_rate, s->start_bits, s->start_aa, s->start_norm, s->start_thru, s->start_mode,
-             s->auto_root, s->knob_mode, s->usb_out, s->layout, s->usb_outs, s->outs_by_track, s->outs_keep, s->outs_layout, s->seq.mute_next, s->outs_daw, s->wheel_fields, s->fx_routing == ROUTE_CLASSIC ? 2 : 1, s->asr_look_off ? 2 : 1, s->sample_lights ? 1 : 0, s->wave_left ? 1 : 0, s->start_full ? 1 : 0, s->usb48 ? 1 : 0);
+             s->auto_root, s->knob_mode, s->usb_out, s->layout, s->usb_outs, s->outs_by_track, s->outs_keep, s->outs_layout, s->seq.mute_next, s->outs_daw, s->wheel_fields, s->fx_routing == ROUTE_CLASSIC ? 2 : 1, s->asr_look_off ? 2 : 1, s->sample_lights ? 1 : 0, s->wave_left ? 1 : 0, s->start_full ? 1 : 0, s->usb48 ? 1 : 0, s->grid_wheel ? 1 : 0);
 }
 
 void prefs_load_line(struct os *s, const char *line) {
-    int v[36];
-    int got = sscanf(line, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3],
+    int v[37];
+    int got = sscanf(line, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3],
                      &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &v[12], &v[13], &v[14], &v[15], &v[16], &v[17], &v[18],
-                     &v[19], &v[20], &v[21], &v[22], &v[23], &v[24], &v[25], &v[26], &v[27], &v[28], &v[29], &v[30], &v[31], &v[32], &v[33], &v[34], &v[35]);
+                     &v[19], &v[20], &v[21], &v[22], &v[23], &v[24], &v[25], &v[26], &v[27], &v[28], &v[29], &v[30], &v[31], &v[32], &v[33], &v[34], &v[35], &v[36]);
+    s->grid_wheel = got >= 37 && v[36] == 1; // ROWS, the default
     s->usb48 = got >= 36 && v[35] == 1; // OFF, the default
     s->start_full = got >= 35 && v[34] == 1; // OFF, the default
     s->wave_left = got >= 34 && v[33] == 1; // CENTER, the default

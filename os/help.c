@@ -531,12 +531,14 @@ static const struct {
      "Step 1/64: the wheel sets a length a tick at a time. Now a tick at a time: the Grid.\n"
      "Opened with Shift+SEQ.\f"
      "The Grid (Shift+SEQ again): a row a pad, the steps across. The wheel picks the row; a pad "
-     "selects its row only. - and + step Now. B1 <Insert> puts a note in (full level); on a "
+     "selects its row only. - and + step Now (Grid Wheel, Settings page 3: STEPS swaps the two). B1 <Insert> puts a note in (full level); on a "
      "note it reads <Delete>.\f"
      "Shift + wheel moves Now a tick at a time. On a note, Shift + B1 <Ghost> makes it soft (48), "
      "<Full> puts it back to 127. B2/B3 a page.\f"
-     "- and + stop on any note between the steps (one played off the grid) and pick its row.\n"
+     "Stepping Now stops on any note between the steps (one played off the grid) and pick its row.\n"
      "Shift + B2 <Nudge> on a note: the wheel sets the ticks, - EARLIER, + LATER; B3 <Do it>.\n"
+     "Many notes at once: Shift+Pad 14 opens Timing Correct with the row's pad picked. Note value OFF, "
+     "set Shift timing, <Move Existing>; Shift+SEQ comes back to the same place. Set both back after.\n"
      "Shift + B3: 8 pads, taller rows (the half the selected row is in), or back to 16."},
     {OS_WARP, -1, "Warp",
      "Changes the selected pad's length and pitch apart. K1 length, K2 pitch, K3 fine.\n"
@@ -597,7 +599,9 @@ static const struct {
      "pair, and its name) goes to the computer over USB MIDI, when it changes and at each Start. "
      "LA DAW names its tracks from it. OFF: nothing extra is sent.\n"
      "Wheel Turn: VALUE (to start): the turn changes the value, SHIFT + turn moves the cursor "
-     "(as the push does). FIELD: the turn moves the cursor, SHIFT + turn changes the value."},
+     "(as the push does). FIELD: the turn moves the cursor, SHIFT + turn changes the value.\n"
+     "Grid Wheel (page 3): ROWS (to start): on Step Edit's Grid the wheel picks the row, - and + go "
+     "left and right. STEPS: the wheel goes left and right, - and + pick the row."},
     {OS_DISK, -1, "Save/Load",
      "SAVE, LOAD or EXPORT. Types: project (everything), program, sample, settings, autoload "
      "(loaded at power-on), FX chain (the input chain), arp pattern (a USER step pattern), "

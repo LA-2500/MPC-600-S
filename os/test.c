@@ -8690,6 +8690,12 @@ static void test_layout_xl(const char *shot_dir) {
 // records from there, and a count-in drops in at Now, not at bar 1.
 // 2.2A: Timing Correct ALL TRACKS; the Grid's -/+ stop on notes off the grid, SHIFT+B2 Nudge,
 // SHIFT+B3 8 rows; SHIFT+B1 on the main page solos the track; MIDI Settings Tempo Source MASTER.
+static void turn(int d) {
+    struct input in = blank();
+    in.encoder = d;
+    frame(&in);
+}
+
 static void test_v22a(const char *shot_dir) {
     seq_fresh();
     load_pad(0);
@@ -8724,6 +8730,33 @@ static void test_v22a(const char *shot_dir) {
     tap(IN_MINUS);
     CHECK(os.step_tick == 0);
     tap(IN_PLUS);
+    // Grid Wheel STEPS (Settings 3), kept with the settings; ones saved before it: ROWS
+    CHECK(!os.grid_wheel);
+    os.screen = OS_PREFS, os.cursor_prefs = 29;
+    turn(1);
+    CHECK(os.grid_wheel == 1);
+    if (shot_dir) write_shot(shot_dir, "prefs_grid_wheel");
+    char saved[400];
+    prefs_save_line(&os, saved, sizeof saved);
+    os.grid_wheel = 0;
+    prefs_load_line(&os, saved);
+    CHECK(os.grid_wheel == 1);
+    os.screen = OS_STEP;
+    os.step_tick = 0;
+    turn(3); // a fast turn: the note at 7, then two steps
+    CHECK(os.step_tick == (uint32_t)step * 2);
+    turn(-2);
+    CHECK(os.step_tick == 7 && os.step_row == 4);
+    tap(IN_PLUS); // - and +: the row, Now stays
+    CHECK(os.step_row == 5 && os.step_tick == 7);
+    tap(IN_MINUS);
+    CHECK(os.step_row == 4);
+    *strrchr(saved, ',') = 0;
+    prefs_load_line(&os, saved);
+    CHECK(os.grid_wheel == 0);
+    turn(1); // ROWS again: the row
+    CHECK(os.step_row == 5 && os.step_tick == 7);
+    turn(-1);
     // SHIFT + B2 <Nudge>: 3 ticks LATER, then <Do it>
     shift_tap(IN_B2);
     CHECK(os.grid_nudge == 1);
@@ -8742,6 +8775,34 @@ static void test_v22a(const char *shot_dir) {
     tap(IN_MINUS);
     tap(IN_B3);
     CHECK(k->notes[0].tick == 7);
+    // SHIFT + Pad 14: Timing Correct with the row's pad picked; it moves that row's notes only,
+    // and SHIFT + SEQ is back at the same step and row.
+    seq_fresh();
+    os.screen = OS_STEP, os.step_grid = 1, os.bank = 0, os.step_tick = (uint32_t)step * 5, os.step_row = 2;
+    for (int i = 0; i < 4; i++) seq_add_note(sq, 0, 0, (uint32_t)(i * SEQ_PPQ), 2, 100, 10);
+    seq_add_note(sq, 0, 0, SEQ_PPQ, 0, 100, 10);
+    in = blank(), in.held = 1u << IN_SHIFT, in.shift = 1, in.pad_hit[13] = 100;
+    frame(&in);
+    CHECK(os.screen == OS_TC && os.tc_count == 1 && os.tc_notes[2]);
+    in = blank();
+    frame(&in);
+    if (shot_dir) write_shot(shot_dir, "tc_from_grid");
+    int was_shift = sq->shift_ticks, was_later = sq->shift_later;
+    sq->tc = TC_OFF, sq->shift_ticks = 3, sq->shift_later = 1;
+    tap(IN_B3);
+    int late = 0, still = 0;
+    for (int i = 0; i < k->count; i++) {
+        late += k->notes[i].note == 2 && k->notes[i].tick % SEQ_PPQ == 3;
+        still += k->notes[i].note == 0 && k->notes[i].tick == SEQ_PPQ;
+    }
+    CHECK(late == 4 && still == 1);
+    sq->tc = TC_16, sq->shift_ticks = was_shift, sq->shift_later = was_later;
+    shift_tap(IN_SEQ);
+    CHECK(os.screen == OS_STEP && os.step_grid == 1 && os.step_tick == (uint32_t)step * 5 && os.step_row == 2);
+    os.screen = OS_MAIN; // from elsewhere: no pad picked
+    seq_tc_open(&os);
+    CHECK(os.tc_count == 0);
+    os.screen = OS_STEP;
     // SHIFT + B3: 8 rows, again 16
     shift_tap(IN_B3);
     CHECK(os.step_rows8 == 1);
@@ -11303,6 +11364,7 @@ static void test_status_lights(void) {
     os.sample_lights = 0;
     prefs_load_line(&os, line);
     CHECK(os.sample_lights == 1);
+    *strrchr(line, ',') = 0; // (Grid Wheel's)
     *strrchr(line, ',') = 0; // (USB 48 kHz's)
     *strrchr(line, ',') = 0; // (Start Full Level's)
     *strrchr(line, ',') = 0; // (Zoomed Wave's)
@@ -11391,7 +11453,8 @@ static void test_prefs(const char *shot_dir) {
         CHECK(os.start_full);
         prefs_startup(&os);
         CHECK(os.full_level);
-        *strrchr(line, ',') = 0; // (USB 48 kHz's)
+        *strrchr(line, ',') = 0; // (Grid Wheel's)
+    *strrchr(line, ',') = 0; // (USB 48 kHz's)
         *strrchr(line, ',') = 0; // settings saved before it: OFF
         prefs_load_line(&os, line);
         CHECK(!os.start_full);
@@ -11508,6 +11571,7 @@ static void test_prefs(const char *shot_dir) {
         os.usb48 = 0;
         prefs_load_line(&os, line);
         CHECK(os.usb48 == 1);
+        *strrchr(line, ',') = 0; // (Grid Wheel's)
         *strrchr(line, ',') = 0; // settings saved before it: OFF
         prefs_load_line(&os, line);
         CHECK(os.usb48 == 0);
@@ -12089,6 +12153,7 @@ static void test_zoomed_wave(const char *shot_dir) {
     frame(&in);
     if (shot_dir) write_shot(shot_dir, "zoom_left");
     os.zoom = 0;
+    *strrchr(line, ',') = 0; // (Grid Wheel's)
     *strrchr(line, ',') = 0; // (USB 48 kHz's)
     *strrchr(line, ',') = 0; // (Start Full Level's)
     *strrchr(line, ',') = 0;

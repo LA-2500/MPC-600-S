@@ -5,8 +5,9 @@
 //
 // GRID (Shift + SEQ again, and again back to the list), its look taken from the Atari drum edit
 // screens: the 16 pads of the bank as rows, their names on the left, 16 Steps across with a
-// diamond for each note. - and + step Now (the cursor column), the wheel picks the row, B1 puts a
-// note in or takes it out where they cross, and B2 / B3 go a page (16 Steps) back or on.
+// diamond for each note. - and + step Now (the cursor column), a pad or the wheel picks the row (Grid
+// Wheel STEPS, in Additional Settings: the wheel steps Now, - and + the row), B1 puts a note in or
+// takes it out where they cross, and B2 / B3 go a page (16 Steps) back or on.
 #include "lcd.h"
 #include "os.h"
 #include <stdio.h>
@@ -36,9 +37,16 @@ void step_open(struct os *s) {
         if (s->step_grid && track_is_midi(s)) grid_midi_open(s);
         return;
     }
-    s->step_return = s->screen;
+    int back = s->screen == OS_TC && s->tc_from_step; // Timing Correct opened from here: Now as it was left
+    if (!back) s->step_return = s->screen;
     s->screen = OS_STEP;
     s->cursor_step = P_NOW;
+    if (back) {
+        pthread_mutex_lock(&s->seq.lock);
+        s->step_tick = (uint32_t)clampi((int)s->step_tick, 0, seq_length(&s->seq.sequence[s->seq.current]) - 1);
+        pthread_mutex_unlock(&s->seq.lock);
+        return;
+    }
     pthread_mutex_lock(&s->seq.lock);
     double pos = s->seq.pos < 0 ? 0 : s->seq.pos;
     s->step_tick = (uint32_t)pos / (uint32_t)step_ticks(&s->seq) * (uint32_t)step_ticks(&s->seq); // on the grid
@@ -161,6 +169,13 @@ void step_pad(struct os *s, int note, int tune, int vel, int more) {
             }
         pthread_mutex_unlock(&sq->lock);
     }
+}
+
+// The note the Grid's selected row plays, for Timing Correct opened from it; -1: not on the Grid.
+int step_row_note(const struct os *s) {
+    if (s->screen != OS_STEP || !s->step_grid) return -1;
+    int mode = grid_mode(s);
+    return mode == G_MIDI ? s->step_mnote : mode == G_PADS ? s->bank * 16 + s->step_row : s->levels_pad;
 }
 
 static void grid_frame(struct os *s, struct ui *u, const struct input *in);
@@ -387,7 +402,7 @@ static void nudge_draw(struct os *s, struct ui *u) {
     lcd_small_text(u, x + 8, y + 50, "Wheel ticks  - earlier  + later", LCD_FG);
 }
 
-// - and + go a Step back or on, stopping on any note in between (one off the grid), and its row is
+// Now goes a Step back or on, stopping on any note in between (one off the grid), and its row is
 // picked when the selected row has none there. Caller holds the lock.
 static void step_move(struct os *s, const struct seq_track *k, int mode, int d, int step, int len) {
     uint32_t now = s->step_tick, edge;
@@ -433,9 +448,11 @@ static void grid_frame(struct os *s, struct ui *u, const struct input *real) {
     struct seq_sequence *q = &sq->sequence[sq->current];
     struct seq_track *k = &q->track[sq->track];
     int len = seq_length(q), step = step_ticks(sq), page = step * G_COLS;
-    int d_step = in->shift ? 0 : input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
+    // - and + step Now, the wheel picks the row; Grid Wheel STEPS: the other way.
+    int keys = in->shift ? 0 : input_down(in, IN_PLUS) - input_down(in, IN_MINUS), wheel = in->shift ? 0 : in->encoder;
+    int d_step = s->grid_wheel ? wheel : keys, d_row = s->grid_wheel ? keys : wheel;
     if (d_step) {
-        step_move(s, k, mode, d_step, step, len);
+        for (int i = 0; i < abs(d_step); i++) step_move(s, k, mode, d_step < 0 ? -1 : 1, step, len);
         moved = 1;
     }
     if (!in->shift && (input_down(in, IN_B2) || input_down(in, IN_B3))) { // a page back or on, the same column
@@ -443,9 +460,9 @@ static void grid_frame(struct os *s, struct ui *u, const struct input *real) {
         if (t >= 0 && t < len) s->step_tick = (uint32_t)t, moved = 1;
     }
     pthread_mutex_unlock(&sq->lock);
-    if (in->encoder && !in->shift) {
-        if (mode == G_MIDI) midi_select(s, s->step_mnote + in->encoder);
-        else s->step_row = clampi(s->step_row + in->encoder, 0, G_ROWS - 1);
+    if (d_row) {
+        if (mode == G_MIDI) midi_select(s, s->step_mnote + d_row);
+        else s->step_row = clampi(s->step_row + d_row, 0, G_ROWS - 1);
     }
     int row = mode == G_MIDI ? s->step_mnote - s->step_mtop : s->step_row;
     // SHIFT + the wheel moves Now a tick at a time. SHIFT + B1 on a note: <Ghost> makes it a ghost

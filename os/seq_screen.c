@@ -1144,6 +1144,8 @@ void seq_screen_frame(struct os *s, struct ui *u, const struct input *in) {
 }
 
 void seq_tc_open(struct os *s) {
+    int note = step_row_note(s); // from the Grid: its row's pad is picked already
+    s->tc_from_step = s->screen == OS_STEP;
     pthread_mutex_lock(&s->seq.lock);
     s->screen = OS_TC;
     s->tc_track = s->seq.track;
@@ -1151,6 +1153,7 @@ void seq_tc_open(struct os *s) {
     s->tc_to = (uint32_t)seq_length(current(s));
     memset(s->tc_notes, 0, sizeof s->tc_notes);
     s->tc_count = 0;
+    if (note >= 0 && note < 128) s->tc_notes[note] = 1, s->tc_count = 1;
     for (int i = 0; i < 3; i++) s->knob_caught[i] = 0; // K1-K3 are this page's now
     pthread_mutex_unlock(&s->seq.lock);
 }
