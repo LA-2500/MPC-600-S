@@ -628,7 +628,7 @@ static const struct {
      "highlighted file loads as. A file the MPC does not read says so.\n"
      "B1 <Back> goes up a folder. B2 preview on or off (on a 2000XL "
      "project's folder, <Load Prj> loads it whole). SHIFT+B1 renames, SHIFT+B2 deletes (asked first). B3 or push loads, or opens a folder.\f"
-     "LOAD, hearing a file first: rest on a WAV or .SND and it plays. Rest on an .xpm drum kit and "
+     "LOAD, hearing a file first: rest on a WAV or .SND and it plays; the selected pad plays it again. Rest on an .xpm drum kit and "
      "its first pad plays; then the pads play the kit, before it is loaded (PAD BANK for its other "
      "banks). Nothing is recorded or changed until <Load>.\n"
      "B2 <Prev On> turns it on or off (the same setting as Sample Select's).\f"
@@ -641,6 +641,8 @@ static const struct {
      "(XPM, PGM, project, sequence, MIDI...) opens LOAD and loads as there. Wheel moves, "
      "ENTER or B3 loads, B1 goes up a "
      "folder, B2 preview on or off.\n"
+     "With preview on, the selected pad (in the title) plays the highlighted WAV or SND again, also "
+     "over a running sequence. The other pads play and select as always.\n"
      "Shift+B1 makes this folder the one it opens in."},
 };
 #define NHELP ((int)(sizeof HELP / sizeof HELP[0]))

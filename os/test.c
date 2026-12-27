@@ -976,6 +976,37 @@ static void test_browser(const char *shot_dir) {
     CHECK(os.preview != 0);
     render(2);
     CHECK(voices() == 1);
+    // The selected pad (its own sound loaded) plays the highlighted file again, each hit; nothing recorded.
+    render(64);
+    CHECK(voices() == 0);
+    for (int hit = 0; hit < 2; hit++) {
+        in = blank(), in.pad_hit[0] = 80, in.pad_down[0] = 1;
+        os_frame(&later, &in, &os);
+        render(1);
+        CHECK(voices() == 1 && voice_of(os.preview) && os.selected == 0 && os.screen == OS_BROWSER);
+        in = blank(), in.pad_release[0] = 1, os_frame(&later, &in, &os);
+        render(64);
+    }
+    in = blank(), in.pad_hit[1] = 80, in.pad_down[1] = 1; // another pad is only selected, as ever
+    os_frame(&later, &in, &os);
+    render(1);
+    CHECK(os.selected == 1 && !voice_of(os.preview));
+    in = blank(), in.pad_release[1] = 1, os_frame(&later, &in, &os);
+    in = blank(), in.pad_hit[1] = 80, in.pad_down[1] = 1; // and hit again, empty or not, plays the file
+    os_frame(&later, &in, &os);
+    render(1);
+    CHECK(voice_of(os.preview) != 0);
+    in = blank(), in.pad_release[1] = 1, os_frame(&later, &in, &os);
+    render(64);
+    os.preview_on = 0; // preview off: the pad's own sound
+    in = blank(), in.pad_hit[0] = 80, in.pad_down[0] = 1, os_frame(&later, &in, &os);
+    in = blank(), in.pad_release[0] = 1, os_frame(&later, &in, &os);
+    in = blank(), in.pad_hit[0] = 80, in.pad_down[0] = 1, os_frame(&later, &in, &os);
+    render(1);
+    CHECK(os.selected == 0 && !voice_of(os.preview) && voice_of(os.pads[0].s));
+    in = blank(), in.pad_release[0] = 1, os_frame(&later, &in, &os);
+    os.preview_on = 1;
+    render(64);
     tap(IN_SAMPLE_SELECT); // pressed again: the top of the list
     CHECK(os.screen == OS_BROWSER && os.browser.cursor == 0);
 
@@ -7913,6 +7944,12 @@ static void test_xpm(const char *shot_dir) {
         now.now_ms = 50200, k = blank(), os_frame(&now, &k, &os);
         render(1);
         CHECK(os.lp_s && os.lp_s->frames == 1000 && !os.lp_kit && voices() == 1);
+        render(2048); // the selected pad plays it again, here too
+        CHECK(voices() == 0);
+        k = blank(), k.pad_hit[9] = 90, k.pad_down[9] = 1, os_frame(&now, &k, &os);
+        render(1);
+        CHECK(voices() == 1 && voice_of(os.lp_s) && os.selected == 9);
+        k = blank(), k.pad_release[9] = 1, os_frame(&now, &k, &os);
         os.disk_file = file_at("My Kit.xpm"); // the kit: the last sound stops, its first pad plays
         now.now_ms = 50300, k = blank(), os_frame(&now, &k, &os);
         CHECK(!os.lp_s && os.lp_at == 50480);

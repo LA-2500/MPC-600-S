@@ -1395,6 +1395,7 @@ static void pad_up(struct os *s, int i) {
 // Sample screen, where it plays the sample so you can hear what you edit). On every screen
 // it records into the active track while the sequencer records.
 static void load_preview_pad(struct os *s, int i, int vel);
+static int preview_replay(struct os *s, struct ui *u, const struct input *in, int slot, int vel);
 static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) {
     unsigned before = s->pad_press[i];
     s->pad_press[i] = ++s->press_n;
@@ -1445,6 +1446,7 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
     active_track(s, &type, &channel);
     int note = type == TRACK_MIDI ? seq_pad_note(slot) : slot, tune = 0;
     int vel = s->full_level ? 127 : in->pad_hit[i];
+    if (preview_replay(s, u, in, slot, vel)) return; // Sample Select, LOAD: the selected pad plays the file again
     if (s->screen == OS_LEVELS) { // a hit sets the root (Tune) or the sound (Velocity)
         if (s->levels_type == LEVELS_TUNE) s->levels_root = slot;
         else if (s->levels_type == LEVELS_VELOCITY) s->levels_pad = slot, s->levels_pad_set = 1;
@@ -2768,7 +2770,7 @@ static void preview_schedule(struct os *s, const struct ui *u) {
     if (s->preview_on) s->preview_at = now_ms(u) + PREVIEW_DELAY_MS;
 }
 
-static void preview_start(struct os *s) {
+static void preview_start(struct os *s, int vel) {
     struct files *fb = &s->browser;
     if (fb->count <= 0 || fb->entries[fb->cursor].dir) return;
     char path[FILES_PATH];
@@ -2781,7 +2783,7 @@ static void preview_start(struct os *s) {
     struct pad_params p;
     os_default_params(&p, n->frames);
     s->preview = n;
-    engine_note_on(s->engine, PREVIEW_PAD, 127, n, &p);
+    engine_note_on(s->engine, PREVIEW_PAD, vel, n, &p);
 }
 
 static void handle_browser(struct os *s, struct ui *u, const struct input *in) {
@@ -2812,7 +2814,7 @@ static void handle_browser(struct os *s, struct ui *u, const struct input *in) {
         int64_t wait = s->preview_at - now_ms(u);
         if (wait <= 0) {
             s->preview_at = 0;
-            preview_start(s);
+            preview_start(s, 127);
         } else {
             ui_wake(u, (int)wait);
         }
@@ -2851,7 +2853,7 @@ static void load_preview_pad(struct os *s, int i, int vel) { // a pad hit, the k
     engine_note_on(s->engine, ENGINE_KIT_PAD - pad, vel, s->lp_pad[i].s, &s->lp_pad[i].p);
 }
 
-static void load_preview_start(struct os *s, struct ui *u) {
+static void load_preview_start(struct os *s, struct ui *u, int vel) {
     char key[sizeof s->lp_key], path[700];
     int t = disk_highlighted(s, key, sizeof key, path, sizeof path);
     struct sample *n = 0;
@@ -2867,8 +2869,42 @@ static void load_preview_start(struct os *s, struct ui *u) {
     }
     if (!n) return;
     p.loop_on = p.gate = 0; // once through: nothing holds it or lets it go
-    s->lp_s = n;
-    engine_note_on(s->engine, PREVIEW_PAD, 127, n, &p);
+    s->lp_s = n, s->lp_p = p;
+    engine_note_on(s->engine, PREVIEW_PAD, vel, n, &p);
+}
+
+// The selected pad, where the file would load, plays the highlighted WAV or .SND again, as often as
+// it is hit; the other pads play the program (and select) as ever. Not while recording, with 16
+// Levels, or with ERASE or SAMPLE held: there the pad does its usual job. 1 when it played.
+static int preview_replay(struct os *s, struct ui *u, const struct input *in, int slot, int vel) {
+    if (slot != s->selected || !s->preview_on || s->levels_on) return 0;
+    if (s->seq.mode != SEQ_STOPPED && s->seq.mode != SEQ_PLAYING) return 0;
+    if (in->held & (1u << IN_ERASE | 1u << IN_SAMPLE)) return 0;
+    if (s->screen == OS_BROWSER) {
+        if (s->preview_at) { // hit before the bar has rested: now, not again when it has
+            s->preview_at = 0;
+            preview_start(s, vel);
+            return s->preview != 0;
+        }
+        if (!s->preview) return 0;
+        struct pad_params p;
+        os_default_params(&p, s->preview->frames);
+        engine_note_on(s->engine, PREVIEW_PAD, vel, s->preview, &p);
+        return 1;
+    }
+    char key[sizeof s->lp_key];
+    int t = disk_highlighted(s, key, sizeof key, 0, 0);
+    if (t != DISK_SAMPLE && t != DISK_WAVE && t != DISK_SND) return 0;
+    if (strcmp(key, s->lp_key) != 0 || s->disk_ask || s->disk_renaming || s->disk_pending) return 0;
+    if (s->lp_at) {
+        s->lp_at = 0;
+        load_preview_start(s, u, vel);
+        return s->lp_s != 0;
+    }
+    if (!s->lp_s) return 0; // unreadable, or loaded: the pad has it now
+    s->lp_p.mono = 1; // a new hit cuts the last one
+    engine_note_on(s->engine, PREVIEW_PAD, vel, s->lp_s, &s->lp_p);
+    return 1;
 }
 
 // Every frame, after the page: the highlighted file plays once the bar has rested on it. A question
@@ -2898,7 +2934,7 @@ static void load_preview(struct os *s, struct ui *u) {
         return;
     }
     s->lp_at = 0;
-    load_preview_start(s, u);
+    load_preview_start(s, u, 127);
 }
 
 static void draw_toast(struct ui *u, struct os *s) {

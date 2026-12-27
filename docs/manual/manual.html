@@ -70,7 +70,7 @@
   <div class="line">MIDI PRODUCTION CENTER</div>
   <div class="rule"></div>
   <div class="model">MPC 600 S</div>
-  <div class="ver">LA Version 2.3E &middot; for the Akai MPC Sample</div>
+  <div class="ver">LA Version 2.3F &middot; for the Akai MPC Sample</div>
   <div class="book">Operator&rsquo;s Manual</div>
   <div class="by">Copyright 1987&ndash;2027</div>
 </section>
@@ -106,7 +106,7 @@
 <p>It runs from the SD card. Nothing is flashed to the MPC Sample, and the original Akai software is left untouched: remove the card and the MPC Sample starts as it came.</p>
 
 <h2>Installing and Starting</h2>
-<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.3E.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
+<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.3F.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
 <ol>
   <li>Unzip it. Copy both the <span class="lcd">autorun</span> folder and the file <span class="lcd">autorun.sh</span> to the top level of an SD card (FAT32 or exFAT), unchanged.</li>
   <li>Akai firmware 1.4 and later: once, on the stock MPC Sample, press <span class="key">SHIFT + Pad 8</span> (MIDI Config) and turn on <strong>Dev Enhancements</strong>. At each start it then asks whether to run <span class="lcd">autorun.sh</span>: answer Yes. Firmware 1.3 needs neither.</li>
@@ -1401,7 +1401,7 @@
 <p>On LOAD, <strong>Type</strong> starts on <strong>ALL FILES</strong>, before PROJECT. There is nothing more to set: <span class="key">B3 &lt;Browse&gt;</span> lists everything in the folder, the folders first, then every file by its full name with its extension (<span class="lcd">KICK.wav</span>, <span class="lcd">BEAT.mid</span>, <span class="lcd">Project01.PRJ</span>), and each file loads as what it is. The title shows what the highlighted file loads as, <span class="lcd">Load MPC 2500 PROGRAM</span>, and for a sound the pad it goes onto, <span class="lcd">Load SAMPLE &gt; A01</span>. The page has only <strong>Clear all</strong> and <strong>XPM</strong> (an .xpm&rsquo;s layers, as on MPC XPM PROGRAM) to set.</p>
 {{shot:disk_load_all_page|LOAD with Type ALL FILES}}
 {{shot:disk_load_all|Every file in the folder, each loaded as what it is}}
-<p><strong>Hearing a file before loading it.</strong> Rest the bar on a WAV or an .SND and it plays, as on Sample Select. Rest it on an <strong>.xpm</strong> drum kit and its first pad plays, and the title turns to <span class="lcd">Load XPM: pads play it</span>: the pads now play that kit, each pad as it will sound once loaded (with the layer <strong>XPM</strong> picks), and <span class="key">PAD BANK</span> reaches its other banks. A pad&rsquo;s sound is read from the card the first time you hit it, so the first hit of a long sample can come a moment late. Your own program is not touched, and nothing is recorded, until you press <span class="key">&lt;Load&gt;</span>; after that, or on any other file, the pads play your program again. <span class="key">B2 &lt;Prev On&gt;</span> turns the preview off or on (one setting, shared with Sample Select&rsquo;s <span class="key">B2</span>); it is on when the MPC starts. It works with any Type set, too. Other files (projects, saved programs, .PGM, sequences) do not preview, and neither do .xpm programs that are not drum programs.</p>
+<p><strong>Hearing a file before loading it.</strong> Rest the bar on a WAV or an .SND and it plays, as on Sample Select. On both pages, with preview on, the <strong>selected pad</strong> (the one the sound would load to) plays the highlighted WAV or .SND again each time you hit it, also over a running sequence. The other pads play and select as always; while recording, with 16 Levels on, or with preview off, the selected pad plays its own sound. Rest it on an <strong>.xpm</strong> drum kit and its first pad plays, and the title turns to <span class="lcd">Load XPM: pads play it</span>: the pads now play that kit, each pad as it will sound once loaded (with the layer <strong>XPM</strong> picks), and <span class="key">PAD BANK</span> reaches its other banks. A pad&rsquo;s sound is read from the card the first time you hit it, so the first hit of a long sample can come a moment late. Your own program is not touched, and nothing is recorded, until you press <span class="key">&lt;Load&gt;</span>; after that, or on any other file, the pads play your program again. <span class="key">B2 &lt;Prev On&gt;</span> turns the preview off or on (one setting, shared with Sample Select&rsquo;s <span class="key">B2</span>); it is on when the MPC starts. It works with any Type set, too. Other files (projects, saved programs, .PGM, sequences) do not preview, and neither do .xpm programs that are not drum programs.</p>
 <table>
   <tr><th>In the list</th><th>Loads as</th></tr>
   <tr><td>A folder with a saved project or program in it</td><td>PROJECT or PROGRAM: one item, loaded whole</td></tr>

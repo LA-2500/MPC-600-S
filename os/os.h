@@ -18,7 +18,7 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.3E"
+#define OS_NUMBER "2.3F"
 #define OS_VERSION "LA Version " OS_NUMBER " (12/20/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
@@ -351,6 +351,7 @@ struct os {
     char lp_key[800];       // what is highlighted: its folder, type and name; "" not on the files
     int64_t lp_at;          // when to play it, or 0
     struct sample *lp_s;    // playing
+    struct pad_params lp_p; // as it plays, for the selected pad to play it again
     int lp_off;             // preview was off, the last time looked
     int lp_loaded;          // it has been loaded: the pads are the program's again
     int lp_kit;             // the pads play the highlighted kit
