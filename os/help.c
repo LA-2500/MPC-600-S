@@ -77,11 +77,17 @@ static const struct {
      "plays as a held note.\f"
      "MIDI keys play the selected pad chromatically."},
     {OS_LEVELS, -1, "16 Levels",
-     "One sound across the 16 pads: by Velocity (soft to hard) or Tune (a scale of pitches).\n"
+     "One sound across the 16 pads: by Velocity (soft to hard), Tune (a semitone a pad) or "
+     "Scale (the notes of a scale).\n"
      "Press a pad to pick the sound (Velocity) or the root (Tune).\f"
-     "LEVELS cycles Velocity, Tune, then off.\n"
+     "LEVELS cycles Velocity, Tune, Scale, then off.\n"
      "On a MIDI track the levels go out over MIDI too.\n"
-     "Tip: in Tune, PAD BANK reaches further up and down the scale."},
+     "Tip: in Tune and Scale, PAD BANK reaches further up."
+     "\f"
+     "Scale plays a sound like an instrument: a note lasts while its pad is held, and "
+     "several sound at once. Pad A01 is the Key; its pads are lit brighter.\n"
+     "Chord TRIAD or 7TH: each pad plays a whole chord of the scale.\n"
+     "Sample is a: the note the sample itself plays, so the Key comes out right."},
     {OS_MIXER, -1, "Track Mixer",
      "Sixteen tracks a bank. Pick a track: a pad (its strip in this bank), or - and + (the "
      "track before or after, on into the next bank). PAD BANK: the next sixteen.\n"
@@ -389,6 +395,8 @@ static const struct {
      "On those fields B2 is <Learn>: press it, then the pedal. Its channel, CC and polarity "
      "are set from that one press.\n"
      "The bottom line shows what the pedal last sent, to check it is getting through.\f"
+     "Analog Sync: pulses at the SYNC OUT jack while the sequence plays: 1, 2, 4 or 8 a "
+     "beat. Volca and Pocket Operator: 2. Works with Sync at any setting.\f"
      "Tempo Source: SEQUENCE (to start): each sequence plays at its own BPM. MASTER: every "
      "sequence plays at Master BPM, set here or with the main page's BPM (it reads (MST)); "
      "change it while playing.\f"

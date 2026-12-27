@@ -58,15 +58,16 @@ static void audition(struct os *s) {
     struct seq *sq = &s->seq;
     pthread_mutex_lock(&sq->lock);
     const struct seq_track *k = &sq->sequence[sq->current].track[sq->track];
-    int idx[16], n = at_now(s, k, idx, 16), notes[16][3];
-    for (int i = 0; i < n; i++) notes[i][0] = k->notes[idx[i]].note, notes[i][1] = k->notes[idx[i]].tune, notes[i][2] = k->notes[idx[i]].vel;
+    int idx[16], n = at_now(s, k, idx, 16), notes[16][4];
+    for (int i = 0; i < n; i++) notes[i][0] = k->notes[idx[i]].note, notes[i][1] = k->notes[idx[i]].tune, notes[i][2] = k->notes[idx[i]].vel, notes[i][3] = k->notes[idx[i]].perform;
     pthread_mutex_unlock(&sq->lock);
-    for (int i = 0; i < n; i++) os_audition(s, notes[i][0], notes[i][1], notes[i][2]);
+    for (int i = 0; i < n; i++) sq->perform = notes[i][3], os_audition(s, notes[i][0], notes[i][1], notes[i][2]);
+    sq->perform = 0;
 }
 
 // What the Grid's rows stand for: the bank's pads; with 16 Levels on, the levels of its pad
 // (Tune: a tuning a row, Velocity: a velocity); on a MIDI track, notes 0-127, 16 at a time.
-enum { G_PADS, G_TUNE, G_VEL, G_MIDI };
+enum { G_PADS, G_TUNE, G_VEL, G_MIDI, G_SCALE }; // G_SCALE: 16 Levels Scale, a note of the scale a row
 
 static int track_is_midi(const struct os *s) {
     const struct seq *sq = &s->seq;
@@ -75,7 +76,7 @@ static int track_is_midi(const struct os *s) {
 
 static int grid_mode(const struct os *s) {
     if (track_is_midi(s)) return G_MIDI;
-    if (s->levels_on) return s->levels_type == LEVELS_TUNE ? G_TUNE : G_VEL;
+    if (s->levels_on) return s->levels_type == LEVELS_SCALE ? G_SCALE : s->levels_type == LEVELS_TUNE ? G_TUNE : G_VEL;
     return G_PADS;
 }
 
@@ -87,6 +88,7 @@ static void row_key(const struct os *s, int mode, int r, int *note, int *tune, i
     if (mode == G_TUNE || mode == G_VEL) *note = s->levels_pad;
     if (mode == G_TUNE) *tune = slot - s->levels_root < -64 ? -64 : slot - s->levels_root > 63 ? 63 : slot - s->levels_root;
     if (mode == G_VEL) *vel = (r + 1) * 8 - 1;
+    if (mode == G_SCALE) *note = scale_pad(s, slot, 0, 0, tune) ? s->levels_pad : -1; // -1: out of range
 }
 
 // The row a note is on, or -1 (not on this bank, scrolled off, another pad than 16 Levels').
@@ -96,6 +98,9 @@ static int note_row(const struct os *s, int mode, int note, int tune, int vel) {
     if (mode == G_MIDI) r = note - s->step_mtop;
     if (mode == G_TUNE && note == s->levels_pad) r = s->levels_root + tune - s->bank * 16;
     if (mode == G_VEL && note == s->levels_pad) r = vel <= 7 ? 0 : vel >= 127 ? 15 : (vel + 1) / 8 - 1;
+    if (mode == G_SCALE && note == s->levels_pad)
+        for (int i = 0, t; i < 16 && r < 0; i++)
+            if (scale_pad(s, s->bank * 16 + i, 0, 0, &t) && t == tune) r = i;
     return r >= 0 && r < 16 ? r : -1;
 }
 
@@ -130,11 +135,10 @@ void step_grid_pad(struct os *s, int note, int tune, int vel) {
     else if (r >= 0) s->step_row = r;
 }
 
-void step_pad(struct os *s, int note, int tune, int vel) {
+void step_pad(struct os *s, int note, int tune, int vel, int more) {
     if (s->screen != OS_STEP) return;
     struct seq *sq = &s->seq;
-    step_grid_pad(s, note, tune, vel);
-    os_undo_save(s, "Step Edit");
+    if (!more) step_grid_pad(s, note, tune, vel), os_undo_save(s, "Step Edit"); // one Undo takes a whole chord back
     pthread_mutex_lock(&sq->lock);
     struct seq_track *k = &sq->sequence[sq->current].track[sq->track];
     int idx[16], n = at_now(s, k, idx, 16), found = -1, len = step_ticks(sq);
@@ -152,6 +156,7 @@ void step_pad(struct os *s, int note, int tune, int vel) {
         for (int i = n - 1; i >= 0; i--) // the one just put in: the last on this tick (not a +0 already there)
             if (k->notes[idx[i]].note == note && k->notes[idx[i]].vel == vel && k->notes[idx[i]].tune == 0) {
                 k->notes[idx[i]].tune = (int8_t)tune;
+                k->notes[idx[i]].perform = (uint8_t)sq->perform;
                 break;
             }
         pthread_mutex_unlock(&sq->lock);
@@ -485,6 +490,10 @@ static void grid_frame(struct os *s, struct ui *u, const struct input *real) {
             found += k->notes[i].tick == s->step_tick && note_row(s, mode, k->notes[i].note, k->notes[i].tune, k->notes[i].vel) == row;
         pthread_mutex_unlock(&sq->lock);
         int del = found > 0;
+        if (note < 0 && !del) {
+            os_toast(s, u, "Out of range");
+            return;
+        }
         os_undo_save(s, del ? "Grid Delete" : "Grid Insert");
         pthread_mutex_lock(&sq->lock);
         if (del && found) {
@@ -499,13 +508,16 @@ static void grid_frame(struct os *s, struct ui *u, const struct input *real) {
             if (!vel) vel = 127; // full level; SHIFT + B1 <Ghost> makes it soft
             seq_add_note(sq, sq->current, sq->track, s->step_tick, note, vel, step * 9 / 10 > 0 ? step * 9 / 10 : 1);
             pthread_mutex_lock(&sq->lock); // its tuning (16 Levels Tune) goes with it
-            for (int i = k->count - 1; tune && i >= 0; i--) // the one just put in: the last on this tick
+            for (int i = k->count - 1; (tune || mode == G_SCALE) && i >= 0; i--) // the one just put in: the last on this tick
                 if (k->notes[i].tick == s->step_tick && k->notes[i].note == note && k->notes[i].vel == vel && k->notes[i].tune == 0) {
                     k->notes[i].tune = (int8_t)tune;
+                    k->notes[i].perform = mode == G_SCALE;
                     break;
                 }
             pthread_mutex_unlock(&sq->lock);
+            sq->perform = mode == G_SCALE;
             os_audition(s, note, tune, vel);
+            sq->perform = 0;
         }
     }
     if (moved) audition(s);
@@ -580,7 +592,10 @@ static void grid_frame(struct os *s, struct ui *u, const struct input *real) {
             note_name(note, nn, sizeof nn);
             snprintf(line, sizeof line, "%-4s %3d", nn, note);
         } else if (mode == G_TUNE) snprintf(line, sizeof line, "%c%02d %+d", 'A' + note / 16, note % 16 + 1, tune);
-        else if (mode == G_VEL) snprintf(line, sizeof line, "%c%02d v%d", 'A' + note / 16, note % 16 + 1, v);
+        else if (mode == G_SCALE) {
+            if (note < 0) snprintf(line, sizeof line, "--");
+            else snprintf(line, sizeof line, "%c%02d %+d", 'A' + note / 16, note % 16 + 1, tune);
+        } else if (mode == G_VEL) snprintf(line, sizeof line, "%c%02d v%d", 'A' + note / 16, note % 16 + 1, v);
         else snprintf(line, sizeof line, "%c%02d %.6s", 'A' + slot / 16, slot % 16 + 1, s->pads[slot].s ? s->pads[slot].name : "");
         if (sel) lcd_fill(u, 0, y, G_X - 1, rh - 1, LCD_FG);
         lcd_small_text(u, 2, y + (rh - 7) / 2, line, sel ? LCD_BG : LCD_FG);

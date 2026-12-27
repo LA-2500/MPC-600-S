@@ -234,6 +234,7 @@ int main(int argc, char **argv) {
         os.midi_ports = midi_ports_enable;
     }
     os.set_led_style = panel_set_bicolour_style;
+    os.set_cv = panel_cv_set, os.seq.cv_out = panel_cv_out; // Analog Sync: the panel drives the SYNC OUT jack
     os.usbmode = usbmode_hw(&os.input_src); // USB DATA MODE
     os.set_pad_threshold = panel_set_pad_threshold;
     panel_set_pad_threshold(os.pad_threshold);

@@ -18,7 +18,7 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.3C"
+#define OS_NUMBER "2.3D"
 #define OS_VERSION "LA Version " OS_NUMBER " (12/20/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
@@ -41,7 +41,8 @@ enum { BUTTON_RED, BUTTON_WHITE, BUTTON_PINK, BUTTON_OFF, BUTTON_LIGHTS };
 enum { KNOB_CATCH, KNOB_JUMP, KNOB_SCALE, KNOB_MODES };
 enum { PAD_LIGHT_BLUE, PAD_LIGHT_RED, PAD_LIGHT_WHITE, PAD_LIGHT_OFF, PAD_LIGHTS };
 enum { MUTE_TRACK, MUTE_TRACK_SOLO, MUTE_PAD, MUTE_PAD_SOLO, MUTE_SEQUENCE, MUTE_TYPES };
-enum { LEVELS_VELOCITY, LEVELS_TUNE };
+enum { LEVELS_VELOCITY, LEVELS_TUNE, LEVELS_SCALE, LEVELS_TYPES };
+enum { CHORD_OFF, CHORD_TRIAD, CHORD_7TH, CHORDS };
 enum { RLEN_SEQ, RLEN_DOUBLE, RLEN_MAX };
 // Live Looper: idle; counting in from stopped; waiting for the next pass; recording it; ending; made into a sound; stopped
 enum { LP_IDLE, LP_COUNT, LP_WAIT, LP_REC, LP_ENDING, LP_ABORT };
@@ -96,6 +97,7 @@ struct midi_settings {
     int foot_chn;        // the footswitch's channel: 0 ANY, else 1..16
     int foot_cc;         // its CC (64, the sustain pedal, to start)
     int foot_pol;        // FPOL_*
+    int cv;              // Analog Sync: pulses a beat at the SYNC OUT jack (1, 2, 4, 8), or 0 OFF
 };
 enum { ZONE_PAD, ZONE_REGIONS, ZONE_TRANSIENT, ZONE_MODES };
 enum { ZP_SETUP, ZP_WAIT, ZP_PLAY, ZP_ASSIGN, ZP_EDIT }; // ZP_EDIT: the zones' starts moved, zones put in or taken out, before assigning
@@ -201,6 +203,13 @@ struct os {
     // further) 128 tunings around the root pad.
     int levels_on, levels_type, levels_pad, levels_root, cursor_levels, levels_return;
     int levels_pad_set; // Sound: was picked on the 16 Levels page, so turning it on keeps it
+    // Type SCALE (Pad Perform): pad A01 plays levels_key in levels_oct, each pad after it the next
+    // note of the scale; levels_from is the note the sample itself is (C..B, as levels_key), and
+    // levels_chord how many notes of a chord each pad adds to its own.
+    int levels_scale, levels_key, levels_oct, levels_chord, levels_from;
+    // The chord notes under each physical pad beyond its first (which is in sounding, rec_note,
+    // live_midi and erase_pad_note), and what each has going, or -1.
+    struct { int n, note[3], tune[3], id[3], rec[3], midi[3], erase[3], erase_tune[3], erase_vel[3]; } chord[16];
     int edit_all;       // Shift + B3 on the sound screens: an edit goes to every pad with a sound
     int s600_page, s600_cursor; // the S600 screen
     int s600_trim;              // the Sample screen's Trim page is showing as the S600's Trim
@@ -557,6 +566,8 @@ struct os {
     struct { int id, key, channel, note; int64_t until; } aud[16]; // Step Edit's auditions, to be released
     int led_style; // which colours of the two-colour button LEDs light: 0 both, 1 A, 2 B
     void (*set_led_style)(int style);
+    void (*set_cv)(int on);     // Analog Sync has the SYNC OUT jack, or not (NULL without it)
+    int cv_was;                 // as set_cv last had it
     const struct usbmode_hooks *usbmode; // USB DATA MODE, or NULL where there is none
     int usbm_op, usbm_ask, usbm_watch;   // the step last started; the "Exit anyway?" question; left while starting
 };
@@ -690,7 +701,7 @@ void song_pad(struct os *s, struct ui *u, int i);
 void step_open(struct os *s);
 void step_frame(struct os *s, struct ui *u, const struct input *in);
 void step_grid_pad(struct os *s, int note, int tune, int vel); // the Grid: a pad selects its row
-void step_pad(struct os *s, int note, int tune, int vel);
+void step_pad(struct os *s, int note, int tune, int vel, int more); // more: another note of the same press (a chord)
 void warp_open(struct os *s);
 void warp_frame(struct os *s, struct ui *u, const struct input *in);
 void warp_close(struct os *s);
@@ -883,4 +894,13 @@ void s600_open(struct os *s);
 void os_open_s600_trim(struct os *s); // the Trim page, reached from S600 Env2
 void s600_frame(struct os *s, struct ui *u, const struct input *in);
 void levels_open(struct os *s);
+// 16 Levels Scale: the semitones pad `slot` plays its sound at (midi: the MIDI note it sends), or
+// with j 1..3 that note of its chord. 0 when it is out of range.
+int scale_pad(const struct os *s, int slot, int j, int midi, int *out);
+int scale_chord(const struct os *s);                   // the notes a pad adds to its own
+int scale_key_tune(const struct os *s, int key);       // MIDI IN: a key at its own pitch
+int scale_count(void);
+int scale_is_key(const struct os *s, int slot);        // the pad plays the key's own note (any octave)
+const char *scale_name(int scale);
+const char *scale_key_name(int key);
 void levels_frame(struct os *s, struct ui *u, const struct input *in);

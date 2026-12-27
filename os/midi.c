@@ -40,9 +40,9 @@ static void back(struct os *s, struct ui *u, int to) {
 
 // ---- MIDI Settings ----
 
-enum { M_EXT, M_USB, M_BASE, M_RECV, M_SYNC, M_SYNCIN, M_TEMPO, M_MBPM, M_LOCAL, M_THRU, M_SUS, M_FOOT, M_FCHN, M_FCC, M_FPOL,
+enum { M_EXT, M_USB, M_BASE, M_RECV, M_SYNC, M_SYNCIN, M_CV, M_TEMPO, M_MBPM, M_LOCAL, M_THRU, M_SUS, M_FOOT, M_FCHN, M_FCC, M_FPOL,
        M_FIELDS }; // Mixer CC: on the CC page
-static const char *const M_LABELS[M_FIELDS] = {"Ext MIDI:", "USB MIDI:", "Base Chn:", "Receive Chn:", "Sync:", "  Sync In:",
+static const char *const M_LABELS[M_FIELDS] = {"Ext MIDI:", "USB MIDI:", "Base Chn:", "Receive Chn:", "Sync:", "  Sync In:", "Analog Sync:",
                                                "Tempo Source:", "  Master BPM:",
                                                "Local Mode:", "Soft Thru:", "Sustain:", "  Footswitch:", "  Foot Chn:",
                                                "  Foot CC:", "  Polarity:"};
@@ -73,6 +73,12 @@ static void m_change(struct os *s, int f, int d) {
     case M_EXT: m->ext = d > 0; break;
     case M_USB: m->usb = d > 0; break;
     case M_SYNCIN: m->sync_in = d > 0 ? MIDI_PORT_USB : MIDI_PORT_EXT; break;
+    case M_CV: { // OFF, 1, 2, 4, 8 pulses a beat (faster, the panel starts to miss some)
+        int at = m->cv >= 8 ? 4 : m->cv >= 4 ? 3 : m->cv;
+        at = clampi(at + (d > 0 ? 1 : -1), 0, 4);
+        m->cv = at ? 1 << (at - 1) : 0;
+        break;
+    }
     case M_BASE: m->base = clampi(m->base + d, 1, 16); break;
     case M_RECV: m->recv = clampi(m->recv + d, 0, 16); break;
     case M_SYNC: m->sync = clampi(m->sync + d, SYNC_OFF, SYNC_RECEIVE); break;
@@ -95,6 +101,10 @@ static void m_value(const struct os *s, int f, char *b, size_t n) {
     case M_MBPM: snprintf(b, n, " %d.%d ", s->seq.master10 / 10, s->seq.master10 % 10); break;
     case M_USB: snprintf(b, n, " %s ", m->usb ? "ON" : "OFF"); break;
     case M_SYNCIN: snprintf(b, n, " %s ", m->sync_in == MIDI_PORT_USB ? "USB" : "EXT"); break;
+    case M_CV:
+        if (m->cv) snprintf(b, n, " %d/BEAT ", m->cv);
+        else snprintf(b, n, " OFF ");
+        break;
     case M_BASE: snprintf(b, n, " %d ", m->base); break;
     case M_RECV:
         if (m->recv) snprintf(b, n, " %d ", m->recv);
@@ -295,6 +305,53 @@ static const struct {
 #define NSCALES ((int)(sizeof SCALES / sizeof SCALES[0]))
 static const char *const TPL_NAMES[PADTPL_KINDS] = {"DEFAULT MPC", "CHROMATIC", "SCALE"};
 static const char *const ROOTS[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+
+// ---- 16 Levels Scale (Pad Perform) ----
+
+static int levels_sc(const struct os *s) {
+    return s->levels_scale < 0 || s->levels_scale >= NSCALES ? 0 : s->levels_scale;
+}
+
+// Semitones from the note the sample is to `key` (0..11), the nearer way: -5..6.
+static int from_sample(const struct os *s, int key) {
+    int d = ((key - s->levels_from) % 12 + 12) % 12;
+    return d > 6 ? d - 12 : d;
+}
+
+int scale_pad(const struct os *s, int slot, int j, int midi, int *out) {
+    int sc = levels_sc(s), step = slot + 2 * j; // a chord is every other note of the scale
+    int semi = 12 * (step / SCALES[sc].n + s->levels_oct) + SCALES[sc].st[step % SCALES[sc].n];
+    if (midi) {
+        *out = 60 + s->levels_key + semi;
+        return *out >= 0 && *out <= 127;
+    }
+    *out = from_sample(s, s->levels_key) + semi;
+    return *out >= -64 && *out <= 63;
+}
+
+int scale_chord(const struct os *s) {
+    return s->levels_chord == CHORD_TRIAD ? 2 : s->levels_chord == CHORD_7TH ? 3 : 0;
+}
+
+int scale_key_tune(const struct os *s, int key) {
+    return clampi(key - 60 + from_sample(s, 0), -64, 63);
+}
+
+int scale_count(void) {
+    return NSCALES;
+}
+
+int scale_is_key(const struct os *s, int slot) {
+    return slot % SCALES[levels_sc(s)].n == 0;
+}
+
+const char *scale_name(int scale) {
+    return SCALES[clampi(scale, 0, NSCALES - 1)].name;
+}
+
+const char *scale_key_name(int key) {
+    return ROOTS[clampi(key, 0, 11)];
+}
 
 // The note a template gives pad p (0..127): DEFAULT the MPC map, CHROMATIC a semitone a pad from
 // C in the octave, SCALE the scale's notes upward from the root in the octave.

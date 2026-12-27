@@ -467,7 +467,7 @@ static void write_track(struct bin *b, const struct seq_track *k) {
     w32(b, k->count);
     for (int i = 0; i < k->count; i++) {
         const struct seq_note *n = &k->notes[i];
-        int32_t v[5] = {(int32_t)n->tick, n->dur, n->note, n->vel, n->tune};
+        int32_t v[5] = {(int32_t)n->tick, n->dur, n->note, n->vel, n->perform ? (n->tune & 0xff) | 0x100 : n->tune}; // (an older OS reads the tune, its low byte)
         wints(b, v, 5);
     }
     w32(b, k->nauto);
@@ -501,7 +501,7 @@ static void read_track(struct bin *b, struct seq_track *k) {
         rints(b, v, 5);
         if (k->notes)
             k->notes[k->count++] = (struct seq_note){.tick = (uint32_t)v[0], .dur = (uint16_t)v[1], .note = (uint8_t)v[2],
-                                                     .vel = (uint8_t)v[3], .tune = (int8_t)v[4]};
+                                                     .vel = (uint8_t)v[3], .tune = (int8_t)v[4], .perform = v[4] >= 0x100};
     }
     n = r32(b);
     if (!b->ok || n < 0 || n > 1 << 22) {
@@ -1145,7 +1145,7 @@ static int render(struct os *s, int song, int which, int track, int mono, const 
     pthread_mutex_unlock(&s->seq.lock);
     pthread_mutex_init(&q->lock, 0);
     q->mode = SEQ_STOPPED, q->npending = 0, q->nrecq = 0, q->repeat = 0, q->rec_arm = REC_ARM_OFF, q->count_in = 0;
-    q->metronome = METRO_OFF, q->sync_send = 0, q->midi_send = 0, q->midi_off = 1, q->next = -1, q->song_on = 0;
+    q->metronome = METRO_OFF, q->sync_send = 0, q->cv_out = 0, q->cv_rate = 0, q->midi_send = 0, q->midi_off = 1, q->next = -1, q->song_on = 0;
     q->stop_flush = 0, q->missed = 0, q->abs = 0, q->pos = 0, q->erase_n = 0;
     for (int i = 0; i < 16; i++) q->rep[i].on = 0;
     for (int n2 = 0; n2 < SEQ_COUNT; n2++) q->sequence[n2].loop_bar = 0; // once through, not round and round

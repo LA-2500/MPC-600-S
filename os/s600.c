@@ -522,54 +522,74 @@ static void pad_name(int pad, char *b, size_t n) {
 
 // The fields, by what they set, and the order each type shows them in: on TUNE the root pad
 // second, since the sound is mostly picked with a pad anyway.
-enum { LV_TYPE, LV_SOUND, LV_ON, LV_ROOT };
-static const int LV_ORDER[2][4] = {{LV_TYPE, LV_SOUND, LV_ON, -1}, {LV_TYPE, LV_ROOT, LV_SOUND, LV_ON}};
+enum { LV_TYPE, LV_SOUND, LV_ON, LV_ROOT, LV_SCALE, LV_KEY, LV_OCT, LV_CHORD, LV_FROM, LV_FIELDS };
+#define LV_MAX 8
+static const struct { int n, f[LV_MAX]; } LV_ORDER[LEVELS_TYPES] = {
+    [LEVELS_VELOCITY] = {3, {LV_TYPE, LV_SOUND, LV_ON}},
+    [LEVELS_TUNE] = {4, {LV_TYPE, LV_ROOT, LV_SOUND, LV_ON}},
+    [LEVELS_SCALE] = {8, {LV_TYPE, LV_SCALE, LV_KEY, LV_OCT, LV_CHORD, LV_SOUND, LV_FROM, LV_ON}},
+};
+
+static int within(int v, int lo, int hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+}
 
 void levels_frame(struct os *s, struct ui *u, const struct input *in) {
-    int tune = s->levels_type == LEVELS_TUNE, n = tune ? 4 : 3;
-    if (s->cursor_levels >= n) s->cursor_levels = 0;
     if (input_down(in, IN_B1)) s->levels_type = LEVELS_VELOCITY;
-    if (input_down(in, IN_B2)) s->levels_type = LEVELS_TUNE;
+    if (input_down(in, IN_B2)) s->levels_type = s->levels_type == LEVELS_TUNE ? LEVELS_SCALE : LEVELS_TUNE; // again: Scale
     if (input_down(in, IN_B3)) {
         s->screen = s->levels_return;
         ui_wake(u, 1);
         return;
     }
-    tune = s->levels_type == LEVELS_TUNE;
-    n = tune ? 4 : 3;
+    int n = LV_ORDER[s->levels_type].n;
+    if (s->cursor_levels >= n) s->cursor_levels = 0;
     s->cursor_levels = os_cursor_step(s, in, s->cursor_levels, n);
     int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d) {
-        switch (LV_ORDER[tune][s->cursor_levels]) {
-        case LV_TYPE: s->levels_type = d > 0 ? LEVELS_TUNE : LEVELS_VELOCITY; break;
+        switch (LV_ORDER[s->levels_type].f[s->cursor_levels]) {
+        case LV_TYPE: s->levels_type = within(s->levels_type + (d > 0 ? 1 : -1), 0, LEVELS_TYPES - 1); break;
         case LV_ON: s->levels_on = d > 0; break;
         case LV_SOUND:
-            s->levels_pad = s->levels_pad + d < 0 ? 0 : s->levels_pad + d >= OS_PADS ? OS_PADS - 1 : s->levels_pad + d;
+            s->levels_pad = within(s->levels_pad + d, 0, OS_PADS - 1);
             s->levels_pad_set = 1;
             break;
-        case LV_ROOT: s->levels_root = s->levels_root + d < 0 ? 0 : s->levels_root + d >= OS_PADS ? OS_PADS - 1 : s->levels_root + d; break;
+        case LV_ROOT: s->levels_root = within(s->levels_root + d, 0, OS_PADS - 1); break;
+        case LV_SCALE: s->levels_scale = within(s->levels_scale + d, 0, scale_count() - 1); break;
+        case LV_KEY: s->levels_key = within(s->levels_key + d, 0, 11); break;
+        case LV_OCT: s->levels_oct = within(s->levels_oct + d, -4, 4); break;
+        case LV_CHORD: s->levels_chord = within(s->levels_chord + d, 0, CHORDS - 1); break;
+        case LV_FROM: s->levels_from = within(s->levels_from + d, 0, 11); break;
         }
     }
-    tune = s->levels_type == LEVELS_TUNE;
+    int type = s->levels_type;
+    n = LV_ORDER[type].n;
     lcd_text(u, 0, KEY_ROW, "<Velocity>");
     lcd_text(u, 11, KEY_ROW, "<Tune>");
     lcd_text(u, 20, KEY_ROW, "<Exit>");
-    if (tune) lcd_inverse(u, 11, KEY_ROW, "<Tune>");
+    if (type == LEVELS_SCALE) lcd_inverse(u, 11, KEY_ROW, "<Scale>");
+    else if (type == LEVELS_TUNE) lcd_inverse(u, 11, KEY_ROW, "<Tune>");
     else lcd_inverse(u, 0, KEY_ROW, "<Velocity>");
     lcd_rule(u, TITLE_ROW, "16 Levels");
-    char v[4][32], b[LCD_COLS + 8], p[8];
+    static const char *const types[LEVELS_TYPES] = {"VELOCITY", "TUNE", "SCALE"}, *const chords[CHORDS] = {"OFF", "TRIAD", "7TH"};
+    char v[LV_FIELDS][32], b[LCD_COLS + 8], p[8];
     // Type first: LEVELS itself already turns 16 Levels on and off.
-    snprintf(v[0], sizeof v[0], " %s ", tune ? "TUNE" : "VELOCITY");
+    snprintf(v[LV_TYPE], sizeof v[0], " %s ", types[type]);
     pad_name(s->levels_pad, p, sizeof p);
-    snprintf(v[1], sizeof v[1], " %s ", p);
-    snprintf(v[2], sizeof v[2], " %s ", s->levels_on ? "ON" : "OFF");
+    snprintf(v[LV_SOUND], sizeof v[0], " %s ", p);
+    snprintf(v[LV_ON], sizeof v[0], " %s ", s->levels_on ? "ON" : "OFF");
     pad_name(s->levels_root, p, sizeof p);
-    snprintf(v[3], sizeof v[3], " %s ", p);
-    static const char *const labels[4] = {"Type:", "Sound:", "16 Levels:", "Root pad:"};
-    static const int cols[4] = {5, 6, 10, 9};
+    snprintf(v[LV_ROOT], sizeof v[0], " %s ", p);
+    snprintf(v[LV_SCALE], sizeof v[0], " %s ", scale_name(s->levels_scale));
+    snprintf(v[LV_KEY], sizeof v[0], " %s ", scale_key_name(s->levels_key));
+    snprintf(v[LV_OCT], sizeof v[0], s->levels_oct ? " %+d " : " %d ", s->levels_oct);
+    snprintf(v[LV_CHORD], sizeof v[0], " %s ", chords[within(s->levels_chord, 0, CHORDS - 1)]);
+    snprintf(v[LV_FROM], sizeof v[0], " %s ", scale_key_name(s->levels_from));
+    static const char *const labels[LV_FIELDS] = {"Type:", "Sound:", "16 Levels:", "Root pad:", "Scale:", "Key:", "Octave:", "Chord:", "Sample is a:"};
+    static const int cols[LV_FIELDS] = {5, 6, 10, 9, 6, 4, 7, 6, 12};
     int sound_row = 4;
     for (int i = 0; i < n; i++) {
-        int f = LV_ORDER[tune][i];
+        int f = LV_ORDER[type].f[i];
         lcd_text(u, 0, 3 + i, labels[f]);
         if (i == s->cursor_levels) lcd_inverse(u, cols[f], 3 + i, v[f]);
         else lcd_text(u, cols[f], 3 + i, v[f]);
@@ -579,13 +599,14 @@ void levels_frame(struct os *s, struct ui *u, const struct input *in) {
     const struct os_pad *sound = &s->pads[s->levels_pad];
     snprintf(b, sizeof b, "%.15s", sound->s ? sound->name : "(empty)");
     lcd_text(u, 11, sound_row, b);
-    if (tune) {
-        int lo = -s->levels_root, hi = OS_PADS - 1 - s->levels_root;
-        lo = lo < -64 ? -64 : lo;
-        hi = hi > 63 ? 63 : hi;
+    if (type == LEVELS_SCALE) {
+        lcd_text(u, 0, 12, "Hold a pad to hold a note");
+    } else if (type == LEVELS_TUNE) {
+        int lo = within(-s->levels_root, -64, 63), hi = within(OS_PADS - 1 - s->levels_root, -64, 63);
         snprintf(b, sizeof b, "Range: %+d to %+d semis", lo, hi);
         lcd_text(u, 0, 8, b);
         lcd_text(u, 0, 10, "MIDI IN: middle C is root");
+        lcd_text(u, 0, 12, "B2 again: Scale");
     } else {
         lcd_text(u, 0, 8, "Pad 1 lowest velocity,");
         lcd_text(u, 0, 9, "pad 16 highest velocity");

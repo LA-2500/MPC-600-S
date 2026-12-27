@@ -299,6 +299,10 @@ static int pad_light(struct os *s, struct ui *u, int i, uint32_t now) {
     if (s->light_slot[i] != slot + 1) s->light_slot[i] = slot + 1, s->light_ms[i] = now - FLASH_MS; // another bank or program: no new note
     else if (hits != s->light_hits[i]) s->light_ms[i] = now;
     s->light_hits[i] = hits;
+    int st; // 16 Levels Scale: the key's own note bright, in each octave; dark, a pad past the range
+    if (s->levels_on && s->levels_type == LEVELS_SCALE)
+        return !s->pads[s->levels_pad].s || !scale_pad(s, pad, 0, 0, &st) ? L_DARK
+               : s->pad_level[i] > 0 ? L_FLASH : scale_is_key(s, pad) ? L_BRIGHT : L_DIM;
     if (s->levels_on) // 16 Levels: every pad plays the one sound; the pads held flash
         return !s->pads[s->levels_pad].s ? L_DARK : s->pad_level[i] > 0 ? L_FLASH : L_DIM;
     if (!s->pads[pad].s) return L_DARK; // empty: dark, selected or not, and when one just emptied still sounds
@@ -313,7 +317,7 @@ static int pad_light(struct os *s, struct ui *u, int i, uint32_t now) {
 }
 
 static void sample_lights(struct os *s, struct ui *u) {
-    uint32_t now = (uint32_t)u->now_ms;
+    uint32_t now = (uint32_t)s->frame_ms; // not u->now_ms: that is 0 on the MPC, only tests set it
     int page = s->screen == OS_MUTE, look[16];
     if (page) pthread_mutex_lock(&s->seq.lock);
     for (int i = 0; i < 16; i++) look[i] = page ? mute_light(s, s->bank * 16 + i, now) : pad_light(s, u, i, now);

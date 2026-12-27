@@ -19,13 +19,16 @@
 //             ones take 3 x (first colour) + (second colour)
 //   meters    channel 1 CC 83 (left) and 84 (right), five lights as bits
 //   tracks    channel 1 CC 57-64, the lights A-H, 127 on
-//   and channel 16 CC 0 and 1 at 127 power the meter and track lights, 0 turns them off.
+//   and channel 16 CC 0 and 1 are the SYNC OUT jack: 127 high, 0 low (see Analog Sync below).
 #include "panel.h"
 #include "rawmidi_plain.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
+#include <semaphore.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -668,7 +671,10 @@ void panel_set_bicolour_style(int style) {
     memset(port.button_known, 0, sizeof port.button_known); // sent again in the new style
 }
 
+static pthread_mutex_t port_lock = PTHREAD_MUTEX_INITIALIZER; // the frame loop and Analog Sync's thread write whole messages
+
 static void port_send(const unsigned char *b, int n) {
+    pthread_mutex_lock(&port_lock);
     while (port.fd >= 0 && n > 0) {
         ssize_t w = write(port.fd, b, (size_t)n);
         if (w > 0) {
@@ -676,9 +682,10 @@ static void port_send(const unsigned char *b, int n) {
         } else if (w < 0 && (errno == EAGAIN || errno == EINTR)) {
             usleep(200); // the port is full for a moment
         } else {
-            return;
+            break;
         }
     }
+    pthread_mutex_unlock(&port_lock);
 }
 
 static void port_cc(int channel, int cc, int value) {
@@ -702,7 +709,85 @@ static int port_open(void) {
     return 0;
 }
 
+// ---- Analog Sync: the SYNC OUT jack ----
+//
+// The panel drives the jack: channel 16 CC 0 and 1, both 127 for high and both 0 for low, as the
+// stock app (1.3) clocks it. (Found by the sample-base project, with the jack wired to Line In;
+// about 5 ms from message to jack, and changes that come too fast are dropped.) The audio thread
+// says when each change is due; a thread of its own sends it then, whatever the screen is doing.
+#define CV_RING 64
+static struct {
+    struct { long long at; int high; } ev[CV_RING]; // at: CLOCK_MONOTONIC ns
+    atomic_uint head, tail;
+    atomic_int on;
+    sem_t wake;
+    int started;
+} cv;
+
+static void cv_send(int high) {
+    port_cc(15, 0, high ? 127 : 0);
+    port_cc(15, 1, high ? 127 : 0);
+}
+
+static void *cv_thread(void *arg) {
+    (void)arg;
+    for (;;) {
+        while (sem_wait(&cv.wake) != 0) {
+        }
+        unsigned t = atomic_load_explicit(&cv.tail, memory_order_relaxed);
+        if (t == atomic_load_explicit(&cv.head, memory_order_acquire)) continue;
+        struct timespec due = {.tv_sec = cv.ev[t % CV_RING].at / 1000000000LL, .tv_nsec = cv.ev[t % CV_RING].at % 1000000000LL};
+        int high = cv.ev[t % CV_RING].high;
+        atomic_store_explicit(&cv.tail, t + 1, memory_order_release);
+        while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &due, 0) == EINTR) {
+        }
+        if (atomic_load(&cv.on)) cv_send(high);
+    }
+    return 0;
+}
+
+void panel_cv_out(int high, double delay_ms) { // from the audio thread: never waits
+    if (!atomic_load(&cv.on)) return;
+    unsigned h = atomic_load_explicit(&cv.head, memory_order_relaxed);
+    if (h - atomic_load_explicit(&cv.tail, memory_order_acquire) >= CV_RING) return;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    cv.ev[h % CV_RING].at = now.tv_sec * 1000000000LL + now.tv_nsec + (long long)(delay_ms * 1e6);
+    cv.ev[h % CV_RING].high = high;
+    atomic_store_explicit(&cv.head, h + 1, memory_order_release);
+    sem_post(&cv.wake);
+}
+
+void panel_cv_set(int on) {
+    if (on && !cv.started) {
+        pthread_attr_t a;
+        struct sched_param p = {.sched_priority = 60}; // under the audio (80)
+        pthread_t t;
+        sem_init(&cv.wake, 0, 0);
+        pthread_attr_init(&a);
+        pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+        pthread_attr_setinheritsched(&a, PTHREAD_EXPLICIT_SCHED);
+        pthread_attr_setschedpolicy(&a, SCHED_FIFO);
+        pthread_attr_setschedparam(&a, &p);
+        cv.started = pthread_create(&t, &a, cv_thread, 0) == 0;
+        pthread_attr_destroy(&a);
+        if (!cv.started) { // not allowed real time: an ordinary thread
+            pthread_attr_init(&a);
+            pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+            cv.started = pthread_create(&t, &a, cv_thread, 0) == 0;
+            pthread_attr_destroy(&a);
+        }
+        if (!cv.started) return;
+    }
+    atomic_store(&cv.on, on != 0);
+    cv_send(0);
+    port.powered = 0; // OFF: the lights send theirs again, as before (lights_power)
+}
+
+// These are the SYNC OUT jack's two messages (above). They were taken for the power of the meter and
+// track lights and have gone out with them since 1.1, so they still do with Analog Sync OFF.
 static void lights_power(int on) {
+    if (atomic_load(&cv.on)) return;
     if (on == port.powered) return;
     port_cc(15, 0, on ? 127 : 0);
     port_cc(15, 1, on ? 127 : 0);
@@ -1026,6 +1111,7 @@ int panel_run(ui_frame frame, void *state) {
         }
         if (stop) break;
     }
+    if (atomic_load(&cv.on)) panel_cv_set(0); // the jack left low
     lights_off();
     reader_stop();
     running_dev = 0;

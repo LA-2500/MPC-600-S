@@ -128,6 +128,10 @@ int panel_run(ui_frame frame, void *state);
 void panel_set_extra_fds(int (*fds)(int *out, int max));
 // The two-colour buttons' lights: 0 both colours, 1 the first only, 2 the second only.
 void panel_set_bicolour_style(int style);
+// Analog Sync, the SYNC OUT jack: on or off (from the frame loop), and its level delay_ms from now
+// (from the audio thread; seq.h's cv_out).
+void panel_cv_set(int on);
+void panel_cv_out(int high, double delay_ms);
 unsigned panel_pad_bounces(void); // pad bounces ignored so far, for the log
 unsigned panel_rejected(void);    // knob jumps and ghost pad hits ignored so far, for the log
 unsigned panel_light(void);       // pad hits under the Pad Threshold ignored so far, for the log

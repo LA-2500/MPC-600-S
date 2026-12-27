@@ -159,6 +159,13 @@ int engine_note_on_layers(struct engine *e, int pad, int vel, int key, const str
     return engine_send(e, &ev);
 }
 
+int engine_note_on_perform(struct engine *e, int pad, int vel, int key, const struct sample *s, const struct sample *s2,
+                          const struct pad_params *p, int track, int level, int pan) {
+    struct event ev = {.type = EV_ON, .pad = pad, .vel = vel, .key = key, .s = s, .s2 = s2, .p = *p,
+                       .track = track, .track_cut = level_cut(level), .track_pan = pan, .perform = 1};
+    return engine_send(e, &ev);
+}
+
 int engine_track_eq(struct engine *e, int track, int on, const float c[3][5]) {
     struct event ev = {.type = EV_EQ, .track = track, .track_cut = on};
     if (c) memcpy(ev.eq, c, sizeof ev.eq);
@@ -296,10 +303,17 @@ static void layer2_params(const struct pad_params *p, struct pad_params *o) {
     o->loop_on = p->l2_loop_on;
 }
 
+// A Pad Perform note's settings: the pad's, held until released, and poly.
+static void perform_params(struct pad_params *p) {
+    p->gate = 1, p->mono = 0, p->legato = 0;
+}
+
 // layer: the second layer of a note already started, so it cuts nothing and leaves portamento be.
 static struct voice *start_voice(struct engine *e, const struct event *ev, int offset, int layer) {
     if (!ev->s) return 0;
     const struct pad_params *p = &ev->p;
+    struct pad_params held;
+    if (ev->perform) held = ev->p, perform_params(&held), p = &held;
     // A slide: the voice of this pad playing the note slid from goes on to the new key, gliding
     // there. Only that note's voice: with 16 Levels or a poly S600 sound the pad has other notes
     // sounding (held pads, the sequence), and one of those moved would never meet its release.
@@ -365,6 +379,7 @@ static struct voice *start_voice(struct engine *e, const struct event *ev, int o
     v->pad = ev->pad;
     v->key = ev->key;
     v->layer = layer;
+    v->perform = ev->perform;
     v->track = ev->track;
     v->track_cut = ev->track_cut;
     v->track_pan = ev->track_pan;
@@ -538,6 +553,7 @@ static void process_events(struct engine *e) {
                 if (v->stage != V_FREE && v->pad == ev->pad) {
                     if (v->layer) layer2_params(&ev->p, &v->p);
                     else v->p = ev->p;
+                    if (v->perform) perform_params(&v->p);
                 }
             }
             if (ev->pad >= 0 && ev->pad < ENGINE_SLOTS) e->pad[ev->pad].p = ev->p;
@@ -607,6 +623,13 @@ void engine_play_pad_mix(struct engine *e, int pad, int vel, int key, int offset
     if (pad < 0 || pad >= ENGINE_SLOTS || !e->pad[pad].s) return;
     struct event ev = {.type = EV_ON, .pad = pad, .vel = vel, .key = key, .s = e->pad[pad].s, .s2 = e->pad[pad].s2,
                        .p = e->pad[pad].p, .track = track, .track_cut = level_cut(level), .track_pan = pan, .restart = 1};
+    note_on(e, &ev, offset);
+}
+
+void engine_play_pad_perform(struct engine *e, int pad, int vel, int key, int offset, int track, int level, int pan) {
+    if (pad < 0 || pad >= ENGINE_SLOTS || !e->pad[pad].s) return;
+    struct event ev = {.type = EV_ON, .pad = pad, .vel = vel, .key = key, .s = e->pad[pad].s, .s2 = e->pad[pad].s2,
+                       .p = e->pad[pad].p, .track = track, .track_cut = level_cut(level), .track_pan = pan, .restart = 1, .perform = 1};
     note_on(e, &ev, offset);
 }
 

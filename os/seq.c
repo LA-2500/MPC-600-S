@@ -295,7 +295,7 @@ static void fire(struct seq *s, const struct block *b, const struct seq_track *k
     if (k->type != TRACK_MIDI) {
         int pad = seq_track_slot(s, k, n->note); // this track's program
         int t = (int)(k - s->sequence[s->current].track); // the mixer knows tracks by number
-        engine_play_pad_mix(b->e, pad, vel, n->tune, offset_of(b, ticks_in), t + 1, silent ? 0 : k->level, k->pan);
+        (n->perform ? engine_play_pad_perform : engine_play_pad_mix)(b->e, pad, vel, n->tune, offset_of(b, ticks_in), t + 1, silent ? 0 : k->level, k->pan);
         // This note takes over the pad's release. An earlier note's release still waiting (a note
         // longer than the loop: its end falls in the next pass) would otherwise cut this one off.
         cancel_pending(s, 0, pad, 0, n->tune);
@@ -878,7 +878,7 @@ static void fire_note(struct seq *s, const struct block *b, double ticks_in, dou
             if (tune == s->arp_last_tune) cancel_pending(s, 0, pad, 0, tune);
             engine_play_pad_glide(b->e, pad, vel, tune, offset_of(b, ticks_in), s->track + 1, k->level, k->pan, glide_ms, s->arp_last_tune);
         } else {
-            engine_play_pad_mix(b->e, pad, vel, tune, offset_of(b, ticks_in), s->track + 1, k->level, k->pan);
+            (s->rep[i].perform ? engine_play_pad_perform : engine_play_pad_mix)(b->e, pad, vel, tune, offset_of(b, ticks_in), s->track + 1, k->level, k->pan);
         }
         s->arp_last_pad = pad, s->arp_last_tune = tune;
         add_pending_key(s, end, 0, pad, 0, tune);
@@ -891,6 +891,7 @@ static void fire_note(struct seq *s, const struct block *b, double ticks_in, dou
         s->recq[s->nrecq].vel = vel;
         s->recq[s->nrecq].dur = len;
         s->recq[s->nrecq].tune = s->rep[i].channel > 0 ? s->rep[i].tune : tune;
+        s->recq[s->nrecq].perform = s->rep[i].perform;
         s->nrecq++;
     }
 }
@@ -904,22 +905,27 @@ static void fire_one(struct seq *s, const struct block *b, double ticks_in, doub
 static void fire_repeats(struct seq *s, const struct block *b, double ticks_in, double seq_tick, int grid) {
     if (!s->arp) { // Note Repeat: every held pad, every step
         for (int i = 0; i < 16; i++)
-            if (s->rep[i].on) fire_one(s, b, ticks_in, seq_tick, i, 0, grid / 2);
+            for (int j = -1; s->rep[i].on && j < s->rep[i].nadd; j++)
+                fire_one(s, b, ticks_in, seq_tick, i, j < 0 ? 0 : s->rep[i].add[j], grid / 2);
         return;
     }
     // The held pads, lowest first (AS PLAYED: in the order pressed).
-    int held[16], n = 0;
+    int held[64], hadd[64], n = 0; // each note held: its pad, and its semitones from the pad's own (a Scale chord)
     for (int i = 0; i < 16; i++)
-        if (s->rep[i].on) held[n++] = i;
+        for (int j = -1; s->rep[i].on && j < s->rep[i].nadd; j++) held[n] = i, hadd[n++] = j < 0 ? 0 : s->rep[i].add[j];
     int a = s->arp_pattern >= 0 && s->arp_pattern < NARPS ? s->arp_pattern : 0, kind = ARPS[a].kind;
     for (int x = 1; x < n; x++)
         for (int y = x; y > 0; y--) {
-            const int *p = &held[y - 1], *q = &held[y];
-            long kp = kind == A_PLAYED ? s->rep[*p].order : s->rep[*p].note * 256L + s->rep[*p].tune;
-            long kq = kind == A_PLAYED ? s->rep[*q].order : s->rep[*q].note * 256L + s->rep[*q].tune;
-            if (kp <= kq) break;
-            int tmp = held[y - 1];
+            long key[2];
+            for (int z = 0; z < 2; z++) {
+                int p = held[y - 1 + z], add = hadd[y - 1 + z];
+                key[z] = (kind == A_PLAYED ? s->rep[p].order : s->rep[p].channel > 0 ? s->rep[p].note + add : s->rep[p].note) * 256L +
+                         s->rep[p].tune + (kind != A_PLAYED && s->rep[p].channel > 0 ? 0 : add);
+            }
+            if (key[0] <= key[1]) break;
+            int tmp = held[y - 1], ta = hadd[y - 1];
             held[y - 1] = held[y], held[y] = tmp;
+            hadd[y - 1] = hadd[y], hadd[y] = ta;
         }
     int pos = s->arp_pos++;
     if (n == 0) return;
@@ -945,18 +951,18 @@ static void fire_repeats(struct seq *s, const struct block *b, double ticks_in, 
         s->arp_slide = st->slide, s->arp_last = add;
     } else if (kind == A_RIFF) { // a melody on the lowest pad held
         int step = ARPS[a].riff[pos % ARPS[a].len];
-        if (step != -128) fire_one(s, b, ticks_in, seq_tick, held[0], step + tr, len);
+        if (step != -128) fire_one(s, b, ticks_in, seq_tick, held[0], hadd[0] + step + tr, len);
     } else if (kind == A_CHORD_RHYTHM) { // the chord on the marked steps
         if (ARPS[a].riff[pos % ARPS[a].len] != -128)
-            for (int i = 0; i < n; i++) fire_one(s, b, ticks_in, seq_tick, held[i], tr, len);
+            for (int i = 0; i < n; i++) fire_one(s, b, ticks_in, seq_tick, held[i], hadd[i] + tr, len);
     } else if (kind == A_CHORD) {
-        for (int i = 0; i < n; i++) fire_one(s, b, ticks_in, seq_tick, held[i], tr, len);
+        for (int i = 0; i < n; i++) fire_one(s, b, ticks_in, seq_tick, held[i], hadd[i] + tr, len);
     } else { // across the held pads, and up through Octaves
         int octs = s->arp_oct > 0 ? s->arp_oct : 1;
         if (kind == A_UP2) kind = A_UP, octs = octs < 2 ? 2 : octs;
         if (kind == A_UPDOWN2) kind = A_UPDOWN, octs = octs < 2 ? 2 : octs;
         int oct, at = arp_pick(kind, pos, n * octs, &s->arp_rand, &oct);
-        if (at >= 0) fire_one(s, b, ticks_in, seq_tick, held[at % n], 12 * (oct + at / n) + tr, len);
+        if (at >= 0) fire_one(s, b, ticks_in, seq_tick, held[at % n], hadd[at % n] + 12 * (oct + at / n) + tr, len);
     }
 }
 
@@ -993,6 +999,34 @@ static void repeat_range(struct seq *s, const struct block *b, double start, dou
         if (t < start) continue;
         fire_repeats(s, b, t - start, in_seq ? t : -1, grid);
     }
+}
+
+static void cv_level(struct seq *s, int high, double delay_ms) {
+    if (high == s->cv_high) return;
+    s->cv_high = high;
+    if (s->cv_out) s->cv_out(high, delay_ms > 0 ? delay_ms : 0);
+}
+
+static void cv_stop(struct seq *s) {
+    cv_level(s, 0, 0);
+    s->cv_going = 0;
+}
+
+// Analog Sync over the next `ticks`, which start b->done frames into the block.
+static void cv_range(struct seq *s, const struct block *b, double ticks) {
+    if (s->cv_rate <= 0) {
+        cv_stop(s);
+        return;
+    }
+    double at = (b->done - b->skipped) * 1000.0 / ENGINE_RATE, hold = 0;
+    if (!s->cv_going) { // a start, or PLAY again while playing: the first pulse is a new one
+        if (s->cv_high) cv_level(s, 0, at), hold = 5;
+        s->cv_going = 1, s->cv_pos = s->pos;
+    }
+    double half = SEQ_PPQ / 2.0 / s->cv_rate, end = s->cv_pos + ticks;
+    for (long k = (long)ceil(s->cv_pos / half - 1e-9); k * half < end - 1e-9; k++, hold = 0)
+        cv_level(s, !(k & 1), at + hold + (k * half - s->cv_pos) / b->tpf * 1000.0 / ENGINE_RATE);
+    s->cv_pos = end;
 }
 
 void seq_audio_block(void *ctx, struct engine *e, int frames) {
@@ -1054,9 +1088,11 @@ void seq_audio_block(void *ctx, struct engine *e, int frames) {
     s->rep_restart = 0;
     s->abs += span;
     if (s->mode == SEQ_STOPPED || s->mode == SEQ_WAITING) {
+        cv_stop(s);
         pthread_mutex_unlock(&s->lock);
         return;
     }
+    if (s->mode == SEQ_COUNT_IN) cv_stop(s); // as the MIDI clock: from the first tick after it
 
     double remain = span;
     long long clock = atomic_load_explicit(&e->clock, memory_order_relaxed);
@@ -1081,6 +1117,7 @@ void seq_audio_block(void *ctx, struct engine *e, int frames) {
         double end = s->pos + remain < length ? s->pos + remain : length;
         if (s->sync_send) // MIDI clock: 24 a beat, every 4 of our ticks
             for (double t = ceil(s->pos / 4) * 4; t < end; t += 4) send1(s, 0xf8);
+        cv_range(s, &b, end - s->pos);
         play_range(s, &b, s->pos, end);
         clicks(s, &b, s->pos, end);
         if (repeating(s)) repeat_range(s, &b, s->pos, end, 0, 1); // on the sequence's own grid
@@ -1164,6 +1201,7 @@ void seq_restart(struct seq *s) {
     if (s->mode == SEQ_PLAYING && !s->song_on) {
         s->stop_flush = 1;
         s->pos = 0;
+        s->cv_going = 0;
         if (s->sync_send) send1(s, 0xfc), send1(s, 0xfa); // Stop, then Start
         send_programs(s);
     }
@@ -1275,6 +1313,7 @@ int seq_record_hit_late(struct seq *s, int note, int tune, int vel, int late_us)
         if (n) {
             n->note = (uint8_t)note;
             n->tune = (int8_t)tune;
+            n->perform = (uint8_t)s->perform;
             n->vel = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel);
             n->dur = SEQ_PPQ / 4; // until the pad is released
             // Corrected ahead of the play position, or around the loop: the hit already
@@ -1335,7 +1374,7 @@ void seq_set_erase_level(struct seq *s, int note, int tune, int vel) {
         int have = 0;
         for (int x = 0; x < s->erase_n && !have; x++)
             have = s->erase_on[x].note == note && s->erase_on[x].tune == tune && s->erase_on[x].vel == vel;
-        if (!have && s->erase_n < 16) s->erase_on[s->erase_n].note = note, s->erase_on[s->erase_n].tune = tune, s->erase_on[s->erase_n++].vel = vel;
+        if (!have && s->erase_n < 64) s->erase_on[s->erase_n].note = note, s->erase_on[s->erase_n].tune = tune, s->erase_on[s->erase_n++].vel = vel;
     }
     pthread_mutex_unlock(&s->lock);
 }
@@ -1422,6 +1461,8 @@ void seq_repeat_press_tuned(struct seq *s, int pad, int note, int tune, int vel,
     s->rep[pad].vel = vel < 1 ? 1 : vel > 127 ? 127 : vel;
     s->rep[pad].channel = channel;
     s->rep[pad].record = record;
+    s->rep[pad].perform = s->perform, s->rep[pad].nadd = s->nadd;
+    memcpy(s->rep[pad].add, s->add, sizeof s->add);
     pthread_mutex_unlock(&s->lock);
 }
 
@@ -1456,6 +1497,7 @@ void seq_drain(struct seq *s) {
         if (!n) break;
         n->note = (uint8_t)s->recq[i].note;
         n->tune = (int8_t)s->recq[i].tune;
+        n->perform = (uint8_t)s->recq[i].perform;
         n->vel = (uint8_t)s->recq[i].vel;
         n->dur = (uint16_t)(s->recq[i].dur < 1 ? 1 : s->recq[i].dur);
     }

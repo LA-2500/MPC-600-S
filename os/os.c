@@ -1075,7 +1075,7 @@ static int play_sound(struct os *s, int pad, int tune, int vel, int type) {
     const struct seq_track *k = &s->seq.sequence[s->seq.current].track[track];
     int level = k->level, pan = k->pan;
     pthread_mutex_unlock(&s->seq.lock);
-    return engine_note_on_layers(s->engine, id, vel, tune, sp->s, s2, &p, track + 1, level, pan) == 0 ? id : -1;
+    return (s->seq.perform ? engine_note_on_perform : engine_note_on_layers)(s->engine, id, vel, tune, sp->s, s2, &p, track + 1, level, pan) == 0 ? id : -1;
 }
 
 void os_audition(struct os *s, int note, int tune, int vel) {
@@ -1108,6 +1108,9 @@ static int newer_holds(const struct os *s, unsigned after, int rec, int id, int 
     for (int i = 0; i < 16; i++)
         if (s->pad_press[i] > after && (rec ? s->rec_note[i] == id && s->rec_tune[i] == key
                                             : s->sounding[i] == id && s->sounding_key[i] == key)) return 1;
+    for (int i = 0; i < 16; i++) // and the notes a Scale chord added
+        for (int j = 0; s->pad_press[i] > after && j < s->chord[i].n; j++)
+            if (s->chord[i].tune[j] == key && (rec ? s->chord[i].rec[j] : s->chord[i].id[j]) == id) return 1;
     for (int k = 0; k < 128; k++)
         if (s->midi_press[k] > after && s->midi_key[k] == key && (rec ? s->midi_rec[k] == id : s->midi_held[k] == id + 1)) return 1;
     return 0;
@@ -1297,6 +1300,7 @@ static void midi_in(struct os *s, struct ui *u, const unsigned char *m, int from
     if (st != 0x90 && st != 0x80) return;
     if (M->recv && ch != M->recv) return; // Receive Chn
     int key = m[1] & 127, vel = st == 0x90 ? m[2] : 0;
+    s->seq.perform = s->seq.nadd = 0;
     release_note(s, s->midi_press[key], s->midi_held[key] ? s->midi_held[key] - 1 : -1, s->midi_key[key], s->midi_rec[key], s->midi_key[key]);
     s->midi_held[key] = 0;
     s->midi_rec[key] = -1;
@@ -1322,6 +1326,7 @@ static void midi_in(struct os *s, struct ui *u, const unsigned char *m, int from
         // From the sound's ROOT (an S600 pad); a MULTI instrument's keygroups take the note itself.
         int root = s->levels_on || s->programs[s->program].s600 == PROG_MULTI ? 60 : s->pads[pad].sp.root;
         if (!s->levels_on || s->levels_type == LEVELS_TUNE) tune = key - root < -64 ? -64 : key - root > 63 ? 63 : key - root;
+        if (s->levels_on && s->levels_type == LEVELS_SCALE) tune = scale_key_tune(s, key), s->seq.perform = 1;
     } else {
         pad = seq_note_pad(key); // the pad note map
         if (pad < 0 || pad >= OS_PADS) return;
@@ -1332,17 +1337,45 @@ static void midi_in(struct os *s, struct ui *u, const unsigned char *m, int from
     if (seq_record_hit_tuned(&s->seq, pad, tune, vel) == 0) s->midi_rec[key] = pad;
 }
 
+// Whether a pad pressed after `press` still holds this MIDI note (channel << 8 | note).
+static int newer_midi(const struct os *s, unsigned press, int out) {
+    for (int k = 0; k < 16; k++) {
+        if (s->pad_press[k] <= press) continue;
+        if (s->live_midi[k] == out) return 1;
+        for (int j = 0; j < s->chord[k].n; j++)
+            if (s->chord[k].midi[j] == out) return 1;
+    }
+    return 0;
+}
+
+// The notes a Scale chord added to the pad's own, let go. Two chords held often share notes: one
+// goes on while any pad still holds it, so letting go of either leaves the other chord whole.
+static void chord_up(struct os *s, int i) {
+    const unsigned press = 0; // held by any other pad, older or newer
+    int n = s->chord[i].n;
+    s->chord[i].n = 0;
+    for (int j = 0; j < n; j++) {
+        int midi = s->chord[i].midi[j];
+        release_note(s, press, s->chord[i].id[j], s->chord[i].tune[j], s->chord[i].rec[j], s->chord[i].tune[j]);
+        if (midi >= 0 && !newer_midi(s, press, midi)) seq_live_midi(&s->seq, midi >> 8, midi & 0x7f, 0);
+        if (s->chord[i].erase[j] >= 0) seq_unset_erase_level(&s->seq, s->chord[i].erase[j], s->chord[i].erase_tune[j], s->chord[i].erase_vel[j]);
+    }
+}
+
 static void pad_up(struct os *s, int i) {
+    unsigned press = s->chord[i].n ? 0 : s->pad_press[i]; // a chord's own note as the rest (chord_up)
+    chord_up(s, i);
     if (s->lp_kit && s->lp_pad[i].pad >= 0) engine_note_off(s->engine, ENGINE_KIT_PAD - s->lp_pad[i].pad);
     if (s->sounding[i] >= 0 || s->rec_note[i] >= 0) { // the sustain pedal may hold them back
-        release_note(s, s->pad_press[i], s->sounding[i], s->sounding_key[i], s->rec_note[i], s->rec_tune[i]);
+        int id = s->sounding[i], rec = s->rec_note[i];
         s->sounding[i] = s->rec_note[i] = -1;
+        release_note(s, press, id, s->sounding_key[i], rec, s->rec_tune[i]);
     }
     if (s->live_midi[i] >= 0) {
-        int newer = 0; // the same note sent by a pad pressed since and still held: that one ends it
-        for (int k = 0; k < 16; k++) newer |= s->live_midi[k] == s->live_midi[i] && s->pad_press[k] > s->pad_press[i];
-        if (!newer) seq_live_midi(&s->seq, s->live_midi[i] >> 8, s->live_midi[i] & 0x7f, 0);
+        // the same note sent by a pad pressed since and still held: that one ends it
+        int out = s->live_midi[i];
         s->live_midi[i] = -1;
+        if (!newer_midi(s, press, out)) seq_live_midi(&s->seq, out >> 8, out & 0x7f, 0);
     }
     if (s->rec_note[i] >= 0) {
         seq_record_release_tuned(&s->seq, s->rec_note[i], s->rec_tune[i]);
@@ -1365,6 +1398,7 @@ static void load_preview_pad(struct os *s, int i, int vel);
 static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) {
     unsigned before = s->pad_press[i];
     s->pad_press[i] = ++s->press_n;
+    s->seq.perform = s->seq.nadd = 0; // set below, with 16 Levels Scale
     if (in->shift) {
         shift_pad(s, u, i);
         return;
@@ -1413,9 +1447,23 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
     int vel = s->full_level ? 127 : in->pad_hit[i];
     if (s->screen == OS_LEVELS) { // a hit sets the root (Tune) or the sound (Velocity)
         if (s->levels_type == LEVELS_TUNE) s->levels_root = slot;
-        else s->levels_pad = slot, s->levels_pad_set = 1;
+        else if (s->levels_type == LEVELS_VELOCITY) s->levels_pad = slot, s->levels_pad_set = 1;
     }
-    if (s->levels_on) {
+    chord_up(s, i); // left by a release never seen
+    int nmore = 0; // Scale: the other notes of the pad's chord
+    if (s->levels_on && s->levels_type == LEVELS_SCALE) {
+        int at, own, m = type == TRACK_MIDI;
+        if (!scale_pad(s, slot, 0, m, &own)) return; // out of range: silent
+        note = m ? own : s->levels_pad, tune = m ? 0 : own;
+        s->seq.perform = !m;
+        for (int j = 1; j <= scale_chord(s); j++) {
+            if (!scale_pad(s, slot, j, m, &at)) break;
+            s->chord[i].note[nmore] = m ? at : note, s->chord[i].tune[nmore] = m ? 0 : at;
+            s->chord[i].id[nmore] = s->chord[i].rec[nmore] = s->chord[i].midi[nmore] = s->chord[i].erase[nmore] = -1;
+            s->seq.add[nmore++] = at - own;
+        }
+        s->seq.nadd = s->chord[i].n = nmore;
+    } else if (s->levels_on) {
         note = s->levels_pad;
         if (s->levels_type == LEVELS_TUNE) tune = slot - s->levels_root < -64 ? -64 : slot - s->levels_root > 63 ? 63 : slot - s->levels_root;
         else vel = (i + 1) * 8 - 1; // pad 1 the softest, pad 16 the hardest
@@ -1431,12 +1479,17 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
         // share one note: each erases only its own level (its tune, or its velocity).
         int et = SEQ_ANY, ev = SEQ_ANY;
         if (s->levels_on) { // (a MIDI track's Tune levels are notes of their own)
-            if (s->levels_type == LEVELS_TUNE) et = type == TRACK_MIDI ? SEQ_ANY : tune;
+            if (s->levels_type != LEVELS_VELOCITY) et = type == TRACK_MIDI ? SEQ_ANY : tune;
             else ev = vel;
         }
         seq_set_erase_level(&s->seq, note, et, ev);
         s->erase_used = 1;
         s->erase_pad_note[i] = note, s->erase_pad_tune[i] = et, s->erase_pad_vel[i] = ev;
+        for (int j = 0; j < nmore; j++) {
+            int t = type == TRACK_MIDI ? SEQ_ANY : s->chord[i].tune[j];
+            seq_set_erase_level(&s->seq, s->chord[i].note[j], t, ev);
+            s->chord[i].erase[j] = s->chord[i].note[j], s->chord[i].erase_tune[j] = t, s->chord[i].erase_vel[j] = ev;
+        }
         return;
     }
     if (s->screen == OS_MIXER || s->screen == OS_SENDS || s->screen == OS_INSERT) { // on the mixer a pad only picks its track's channel
@@ -1463,7 +1516,8 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
     // stopped (running, a pad plays and records as anywhere, so one press is one note).
     int stepped = s->screen == OS_STEP && !s->step_grid && s->seq.mode == SEQ_STOPPED;
     if (s->screen == OS_STEP && s->step_grid) step_grid_pad(s, note, tune, vel);
-    else if (stepped) step_pad(s, note, tune, vel);
+    else if (stepped)
+        for (int j = -1; j < nmore; j++) step_pad(s, j < 0 ? note : s->chord[i].note[j], j < 0 ? tune : s->chord[i].tune[j], vel, j >= 0);
     int midi = type == TRACK_MIDI && s->screen != OS_SAMPLE && s->screen != OS_LOOP && s->screen != OS_S600;
     int record = !stepped; // (SAMPLE + pad, which only selects, has returned above)
     seq_wait_start(&s->seq); // waiting for a key: this hit starts the recording
@@ -1474,6 +1528,11 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
         seq_live_midi(&s->seq, ch, out, vel);
         s->live_midi[i] = ch << 8 | out;
         if (record && seq_record_hit_late(&s->seq, note, tune, vel, in->pad_late_us[i]) == 0) s->rec_note[i] = note, s->rec_tune[i] = tune;
+        for (int j = 0; j < nmore; j++) {
+            int t = s->chord[i].tune[j], o = out + s->seq.add[j];
+            if (o <= 127) seq_live_midi(&s->seq, ch, o, vel), s->chord[i].midi[j] = ch << 8 | o;
+            if (record && seq_record_hit_late(&s->seq, note, t, vel, in->pad_late_us[i]) == 0) s->chord[i].rec[j] = note;
+        }
         return;
     }
     if (s->seq.repeat) { // Note Repeat plays the pad on the grid instead of now
@@ -1488,6 +1547,8 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
         if (channel > 0) {
             seq_live_midi(&s->seq, channel, note, vel);
             s->live_midi[i] = channel << 8 | note;
+            for (int j = 0; j < nmore; j++)
+                seq_live_midi(&s->seq, channel, s->chord[i].note[j], vel), s->chord[i].midi[j] = channel << 8 | s->chord[i].note[j];
         }
     } else {
         select_pad(s, note);
@@ -1500,10 +1561,17 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
         int id = play_sound(s, note, tune, vel, type);
         if (id >= 0) s->sounding[i] = id, s->sounding_key[i] = tune;
         if (id >= 0 && s->nlive_on < 32) s->live_on[s->nlive_on].id = id, s->live_on[s->nlive_on++].key = tune;
+        for (int j = 0; j < nmore; j++) {
+            int cid = play_sound(s, note, s->chord[i].tune[j], vel, type);
+            s->chord[i].id[j] = cid;
+            if (cid >= 0 && s->nlive_on < 32) s->live_on[s->nlive_on].id = cid, s->live_on[s->nlive_on++].key = s->chord[i].tune[j];
+        }
     }
     if (!record) return;
     // Recorded where it was played: the time it waited for this frame is taken off (see panel.c).
     if (seq_record_hit_late(&s->seq, note, tune, vel, in->pad_late_us[i]) == 0) s->rec_note[i] = note, s->rec_tune[i] = tune;
+    for (int j = 0; j < nmore; j++)
+        if (seq_record_hit_late(&s->seq, s->chord[i].note[j], s->chord[i].tune[j], vel, in->pad_late_us[i]) == 0) s->chord[i].rec[j] = s->chord[i].note[j];
 }
 
 static void handle_pads(struct os *s, struct ui *u, const struct input *in) {
@@ -1648,12 +1716,13 @@ void os_load_settings(struct os *s) {
         if (strncmp(line, SETTING_MIDI, strlen(SETTING_MIDI)) == 0) {
             struct midi_settings m = s->midi;
             int tsrc = 0, t10 = 1200;
-            int n = sscanf(line + strlen(SETTING_MIDI), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+            int n = sscanf(line + strlen(SETTING_MIDI), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
                            &m.ext, &m.base, &m.recv, &m.sync, &m.local, &m.thru, &m.sustain, &m.foot, &m.mixer_cc,
                            &m.cc_target, &m.cc[0], &m.cc[1], &m.cc[2], &m.cc[3], &m.cc[4], &m.cc[5], &m.cc[6], &m.usb,
-                           &m.sync_in, &m.foot_chn, &m.foot_cc, &m.foot_pol, &m.fader_cc, &tsrc, &t10);
-            if (n == 17 || n == 19 || n == 22 || n == 23 || n == 25) s->midi = m; // 22: before the Fader CC; 23: before Tempo Source
-            if (n == 25) s->seq.tempo_master = tsrc == 1, s->seq.master10 = t10 >= 300 && t10 <= 3000 ? t10 : 1200;
+                           &m.sync_in, &m.foot_chn, &m.foot_cc, &m.foot_pol, &m.fader_cc, &tsrc, &t10, &m.cv);
+            if (n == 17 || n == 19 || n == 22 || n == 23 || n == 25 || n == 26) s->midi = m; // 22: before the Fader CC; 23: before Tempo Source; 25: before Analog Sync
+            if (s->midi.cv != 1 && s->midi.cv != 2 && s->midi.cv != 4 && s->midi.cv != 8) s->midi.cv = 0;
+            if (n >= 25) s->seq.tempo_master = tsrc == 1, s->seq.master10 = t10 >= 300 && t10 <= 3000 ? t10 : 1200;
             s->midi.fader_cc = s->midi.fader_cc < -1 || s->midi.fader_cc > 127 ? 0 : s->midi.fader_cc; // 17: before USB MIDI; 19: before the footswitch's own
             s->midi.foot = s->midi.foot < 0 || s->midi.foot >= FOOT_MODES ? FOOT_PLAY : s->midi.foot;
             s->midi.foot_chn = s->midi.foot_chn < 0 || s->midi.foot_chn > 16 ? 0 : s->midi.foot_chn;
@@ -1695,8 +1764,8 @@ static int save_settings(const struct os *s) {
     fprintf(f, "%s%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", SETTING_MIDI, m->ext, m->base, m->recv, m->sync, m->local, m->thru,
             m->sustain, m->foot, m->mixer_cc, m->cc_target);
     for (int c = 0; c < MCC_COUNT; c++) fprintf(f, ",%d", m->cc[c]);
-    fprintf(f, ",%d,%d,%d,%d,%d,%d,%d,%d", m->usb, m->sync_in, m->foot_chn, m->foot_cc, m->foot_pol, m->fader_cc,
-            s->seq.tempo_master, s->seq.master10);
+    fprintf(f, ",%d,%d,%d,%d,%d,%d,%d,%d,%d", m->usb, m->sync_in, m->foot_chn, m->foot_cc, m->foot_pol, m->fader_cc,
+            s->seq.tempo_master, s->seq.master10, m->cv);
     fprintf(f, "\n%s%d", SETTING_INPUT, s->input_src);
     char fx[1600];
     infx_save_line(s, fx, sizeof fx);
@@ -3300,6 +3369,11 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
     }
     s->seq.midi_off = !s->midi.ext && !s->midi.usb;
     s->seq.sync_send = s->midi.sync == SYNC_SEND;
+    if ((s->midi.cv > 0) != s->cv_was) {
+        s->cv_was = s->midi.cv > 0;
+        if (s->set_cv) s->set_cv(s->cv_was);
+    }
+    s->seq.cv_rate = s->midi.cv;
     s->seq.sync_follow = s->midi.sync == SYNC_RECEIVE;
     outs_to_daw(s);
     if (s->screen == OS_SAMPLE || s->screen == OS_MAIN || s->screen == OS_TC || s->screen == OS_METRO ||
@@ -3375,7 +3449,7 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
             if (in->shift) { // the 16 Levels screen
                 if (s->screen == OS_LEVELS) s->cursor_levels = 0;
                 else levels_open(s);
-            } else { // Velocity, then Tune, then off
+            } else { // Velocity, Tune, Scale, then off
                 if (!s->levels_on) {
                     s->levels_on = 1;
                     s->levels_type = LEVELS_VELOCITY;
@@ -3383,10 +3457,15 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
                     if (!s->levels_pad_set) s->levels_pad = s->selected;
                 } else if (s->levels_type == LEVELS_VELOCITY) {
                     s->levels_type = LEVELS_TUNE;
+                } else if (s->levels_type == LEVELS_TUNE) {
+                    s->levels_type = LEVELS_SCALE; // Pad Perform
                 } else {
                     s->levels_on = 0;
                 }
+                char scale[40];
+                snprintf(scale, sizeof scale, "Scale: %s %s", scale_key_name(s->levels_key), scale_name(s->levels_scale));
                 toast(s, u, !s->levels_on ? "16 Levels: Off"
+                            : s->levels_type == LEVELS_SCALE ? scale
                             : s->levels_type == LEVELS_TUNE ? "16 Levels: Tune" : "16 Levels: Velocity");
             }
         }

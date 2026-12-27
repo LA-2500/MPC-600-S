@@ -3159,12 +3159,13 @@ static void test_levels(const char *shot_dir) {
     in = blank();
     in.pad_release[6] = 1;
     frame(&in);
-    tap(IN_LEVELS); // from Tune: off
+    tap(IN_LEVELS); // from Tune: Scale
+    CHECK(os.levels_on && os.levels_type == LEVELS_SCALE);
+    tap(IN_LEVELS); // then off
     CHECK(!os.levels_on);
     os.selected = 0; // no Sound picked on the page: the last pad played
     tap(IN_LEVELS);
     CHECK(os.levels_on && os.levels_type == LEVELS_VELOCITY && os.levels_pad == 0);
-    tap(IN_LEVELS);
     tap(IN_LEVELS);
     in = blank(); // on the page, Sound: A04 picked with the wheel
     in.down = in.held = (1u << IN_LEVELS) | (1u << IN_SHIFT), in.shift = 1;
@@ -3184,21 +3185,21 @@ static void test_levels(const char *shot_dir) {
         frame(&in);
     }
     tap(IN_B3);
-    tap(IN_LEVELS); // it was on Tune: off
+    tap(IN_LEVELS), tap(IN_LEVELS); // it was on Tune: Scale, off
     CHECK(!os.levels_on);
     os.selected = 0; // another pad played: the page's Sound stays
     tap(IN_LEVELS); // then Velocity, then Tune, keeping the root that was picked
     CHECK(os.levels_on && os.levels_type == LEVELS_VELOCITY && os.levels_pad == 3);
     tap(IN_LEVELS);
     CHECK(os.levels_on && os.levels_type == LEVELS_TUNE && os.levels_root == 4);
-    tap(IN_LEVELS);
+    tap(IN_LEVELS), tap(IN_LEVELS);
     CHECK(!os.levels_on);
     // Opening the 16 Levels page turns it on. Set OFF there, it stays off after leaving.
     in = blank();
     in.down = in.held = (1u << IN_LEVELS) | (1u << IN_SHIFT), in.shift = 1;
     frame(&in);
     CHECK(os.screen == OS_LEVELS && os.levels_on);
-    os.cursor_levels = 3; // 16 Levels: ON (on Tune, the last)
+    os.cursor_levels = 7; // 16 Levels: ON (on Scale, the last)
     in = blank();
     in.encoder = -1;
     frame(&in);
@@ -6219,7 +6220,7 @@ static void test_midi_settings(const char *shot_dir) {
     os.midi.foot_chn = 0;
     // <Learn> on the footswitch's fields: one press sets channel, CC and polarity.
     os.screen = OS_MIDI;
-    os.cursor_midi = 9; // Foot Chn (Sync In hidden)
+    os.cursor_midi = 10; // Foot Chn (Sync In hidden)
     tap(IN_B2);
     CHECK(os.foot_learn);
     os.toast_until = 0;
@@ -8770,7 +8771,7 @@ static void test_v22a(const char *shot_dir) {
     in = blank();
     frame(&in);
     if (shot_dir) write_shot(shot_dir, "main_mst");
-    os.screen = OS_MIDI, os.cursor_midi = 6;
+    os.screen = OS_MIDI, os.cursor_midi = 7;
     in = blank();
     frame(&in);
     if (shot_dir) write_shot(shot_dir, "midi_tempo_master");
@@ -11006,6 +11007,237 @@ static void status_led(int pad, long long ms) { // one frame at `ms`, and that p
         if (u.led[i].index == pad) status_red = u.led[i].r, status_green = u.led[i].g, status_blue = u.led[i].b;
 }
 
+// Analog Sync: the SYNC OUT jack's changes, as the panel is told them
+static struct { double ms; int high; } cv_got[64];
+static int cv_n;
+static double cv_now; // the start of the block being made, in ms
+static void cv_take(int high, double delay_ms) {
+    if (cv_n < 64) cv_got[cv_n].ms = cv_now + delay_ms, cv_got[cv_n].high = high, cv_n++;
+}
+static void cv_run_ms(double ms) {
+    for (double end = cv_now + ms; cv_now < end; cv_now += 128 * 1000.0 / ENGINE_RATE) render(128);
+}
+static int cv_even(int from, double step) { // from there on: high and low in turn, `step` ms apart
+    for (int i = from; i < cv_n; i++) {
+        if (cv_got[i].high != !((i - from) & 1)) return 0;
+        if (i > from && fabs(cv_got[i].ms - cv_got[i - 1].ms - step) > 0.1) return 0;
+    }
+    return 1;
+}
+// 16 Levels Scale (Pad Perform): pads play a scale, held and poly, or whole chords.
+static int perf_keys(int *key) { // the keys held, in order
+    int n = 0;
+    for (int k = -64; k < 64; k++)
+        for (int i = 0; i < ENGINE_VOICES; i++) {
+            const struct voice *v = &os.engine->voice[i];
+            if (v->stage != 0 && v->stage != 4 && !v->fading && v->key == k) {
+                if (n < 16) key[n] = k;
+                n++;
+                break;
+            }
+        }
+    return n;
+}
+static int perf_is(int a, int b, int c, int d) { // these held, -99 for none
+    int want[4] = {a, b, c, d}, key[16], n = perf_keys(key), m = 0;
+    while (m < 4 && want[m] != -99) m++;
+    if (n != m) return 0;
+    for (int i = 0; i < n; i++)
+        if (key[i] != want[i]) return 0;
+    return 1;
+}
+static void test_levels_scale(const char *shot_dir) {
+    for (int s600 = 0; s600 < 2; s600++) {
+        seq_fresh();
+        os.seq.metronome = METRO_OFF, os.seq.tc = TC_OFF;
+        os_pad_load(&os, 0, constant(441000), "Brass");
+        os_program_set_s600(&os, 0, s600);
+        os.pads[0].p.mono = 1, os.pads[0].p.gate = 0, os.pads[0].sp.mono = 1; // a one-shot, Mono, as a pad starts
+        os_pad_push(&os, 0);
+        os.screen = OS_MAIN, os.bank = 0, os.full_level = 0;
+        os.levels_on = 1, os.levels_type = LEVELS_SCALE, os.levels_pad = 0;
+        os.levels_scale = 0, os.levels_key = 0, os.levels_oct = 0, os.levels_chord = CHORD_OFF, os.levels_from = 0;
+        CHECK(perf_is(-99, 0, 0, 0));
+        priority_pad(0, 1), priority_pad(2, 1), priority_pad(4, 1); // C E G, a pad each
+        CHECK(perf_is(0, 4, 7, -99));
+        os_pad_push(&os, 0); // a setting turned under held notes: still held, still poly
+        render(128);
+        CHECK(perf_is(0, 4, 7, -99));
+        priority_pad(2, 0);
+        CHECK(perf_is(0, 7, -99, 0)); // each ends at its own release
+        priority_pad(0, 0), priority_pad(4, 0);
+        CHECK(perf_is(-99, 0, 0, 0));
+        CHECK(os.pads[0].p.mono == 1 && os.pads[0].p.gate == 0); // the pad as it was
+        os.levels_chord = CHORD_7TH;
+        priority_pad(0, 1);
+        CHECK(perf_is(0, 4, 7, 11));
+        priority_pad(0, 0);
+        CHECK(perf_is(-99, 0, 0, 0));
+        os.levels_chord = CHORD_TRIAD;
+        priority_pad(0, 1), priority_pad(2, 1); // C and E minor share E and G
+        CHECK(perf_is(0, 4, 7, 11));
+        priority_pad(2, 0);
+        CHECK(perf_is(0, 4, 7, -99)); // C whole
+        priority_pad(2, 1), priority_pad(0, 0);
+        CHECK(perf_is(4, 7, 11, -99)); // E minor whole
+        priority_pad(2, 0);
+        CHECK(perf_is(-99, 0, 0, 0));
+        // The sample an A, the key G minor: two semitones down; its chord minor
+        os.levels_from = 9, os.levels_key = 7, os.levels_scale = 1;
+        priority_pad(0, 1);
+        CHECK(perf_is(-2, 1, 5, -99));
+        priority_pad(0, 0);
+        os.levels_from = os.levels_key = os.levels_scale = 0;
+        // Past the range: silent
+        os.bank = 5;
+        priority_pad(0, 1);
+        CHECK(perf_is(-99, 0, 0, 0));
+        priority_pad(0, 0);
+        os.bank = 0;
+        // Recorded, saved and loaded, played back: held for its length, whole, then let go
+        engine_kill_all(&e);
+        seq_play(&os.seq, 1), seq_rec_button(&os.seq);
+        render(4096);
+        priority_pad(0, 1);
+        for (int b = 0; b < 100; b++) render(256);
+        priority_pad(0, 0);
+        render(256);
+        seq_stop(&os.seq, 1);
+        frame(&(struct input){0});
+        struct seq_track *k = &os.seq.sequence[0].track[0];
+        CHECK(k->count == 3);
+        for (int i = 0; i < k->count; i++) CHECK(k->notes[i].perform && k->notes[i].note == 0 && k->notes[i].dur > 20 && k->notes[i].dur < 200);
+        k->notes[0].tune = -5; // a negative tune through the file too
+        char dir[] = "/tmp/claude-mpc-perf-XXXXXX";
+        CHECK(mkdtemp(dir) && disk_project_save(&os, dir) == 0 && disk_project_load(&os, dir) == 0);
+        k = &os.seq.sequence[0].track[0];
+        CHECK(k->count == 3 && k->notes[0].tune == -5 && k->notes[1].tune == 4 && k->notes[2].tune == 7);
+        for (int i = 0; i < k->count; i++) CHECK(k->notes[i].perform);
+        char cmd[80];
+        snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
+        CHECK(system(cmd) == 0);
+        engine_kill_all(&e);
+        render(4096);
+        seq_play(&os.seq, 1);
+        render(4096);
+        for (int b = 0; b < 40; b++) render(256);
+        CHECK(perf_is(-5, 4, 7, -99));
+        for (int b = 0; b < 120; b++) render(256);
+        CHECK(perf_is(-99, 0, 0, 0));
+        seq_stop(&os.seq, 1);
+        // ERASE and the pad: its chord's notes, all of them
+        k->notes[0].tune = 0;
+        struct input in = blank();
+        in.held = 1u << IN_ERASE, in.pad_hit[0] = 90, in.pad_down[0] = 1;
+        os.levels_on = 1, os.levels_type = LEVELS_SCALE, os.levels_chord = CHORD_TRIAD, os.levels_pad = 0;
+        CHECK(k->count == 3);
+        seq_play(&os.seq, 1);
+        frame(&in);
+        CHECK(os.seq.erase_n == 3);
+        for (int b = 0; b < 1500; b++) render(256); // past the end and round again
+        in = blank(), in.pad_release[0] = 1;
+        frame(&in);
+        CHECK(os.seq.erase_n == 0 && k->count == 0);
+        seq_stop(&os.seq, 1);
+        // Note Repeat: the whole chord, again and again, and it stops with the pad
+        engine_kill_all(&e), render(4096);
+        os.seq.repeat = 1;
+        priority_pad(0, 1);
+        int most = 0, key[16];
+        for (int b = 0; b < 200; b++) {
+            render(256);
+            int n = perf_keys(key);
+            most = n > most ? n : most;
+        }
+        CHECK(most == 3);
+        priority_pad(0, 0);
+        os.seq.repeat = 0;
+        for (int b = 0; b < 200; b++) render(256);
+        CHECK(perf_is(-99, 0, 0, 0));
+        // A MIDI IN key: every semitone, held
+        in = blank();
+        os.midi_in_read = fake_midi_read, fake_port = 0, midi_qn = midi_qat = 0;
+        midi_push(0x90, 61, 100), frame(&in), render(128);
+        CHECK(perf_is(1, -99, 0, 0));
+        midi_push(0x80, 61, 0), frame(&in), render(128);
+        CHECK(perf_is(-99, 0, 0, 0));
+        // Off: the pad's own Mono one-shot again
+        os.levels_on = 0;
+        os.midi_in_read = 0;
+        priority_pad(0, 1);
+        const struct voice *v = voice_on(s600 ? ENGINE_S600 : 0);
+        CHECK(v && !v->perform);
+        priority_pad(0, 0);
+        engine_kill_all(&e), render(4096);
+    }
+    // Every scale and key keeps the first pads in range, going up
+    for (int sc = 0; sc < scale_count(); sc++)
+        for (int k = 0; k < 12; k++) {
+            os.levels_scale = sc, os.levels_key = k;
+            for (int p = 0, last = -99, t; p < 16; p++) {
+                int ok = scale_pad(&os, p, 0, 0, &t);
+                if (!ok || t <= last) CHECK(!"scale goes up");
+                last = t;
+            }
+        }
+    os.levels_scale = 10, os.levels_key = 1, os.levels_on = 1, os.levels_type = LEVELS_SCALE;
+    levels_open(&os);
+    struct input in = blank();
+    frame(&in);
+    if (shot_dir) write_shot(shot_dir, "levels_scale");
+    in.encoder = -1; // the wheel on Type
+    frame(&in);
+    CHECK(os.levels_type == LEVELS_TUNE);
+    tap(IN_B2); // B2 again: Scale
+    CHECK(os.levels_type == LEVELS_SCALE);
+    tap(IN_B3);
+    os.levels_on = 0, os.levels_type = LEVELS_VELOCITY, os.levels_scale = os.levels_key = os.levels_chord = 0, os.levels_pad_set = 0;
+    os_program_set_s600(&os, 0, 0);
+    seq_fresh();
+}
+
+static void test_analog_sync(void) {
+    seq_fresh();
+    struct seq *q = &os.seq;
+    struct input in = blank();
+    q->sequence[q->current].bars = 1, q->sequence[q->current].loop_bar = 1;
+    q->sequence[q->current].tempo10 = 1200;
+    q->cv_out = cv_take, cv_n = 0, cv_now = 0;
+    os.midi.cv = 0;
+    frame(&in);
+    seq_play(q, 1), cv_run_ms(1000), seq_stop(q, 1), cv_run_ms(10);
+    CHECK(cv_n == 0); // OFF: nothing
+    os.midi.cv = 2;
+    frame(&in);
+    cv_now = 0;
+    seq_play(q, 1), cv_run_ms(4990); // 120 BPM: a change every 125 ms, over two loops of the bar
+    CHECK(cv_n == 40 && cv_even(0, 125) && fabs(cv_got[0].ms) < 0.1);
+    seq_restart(q); // from the top again: low, then a new first pulse
+    int n = cv_n;
+    cv_run_ms(10);
+    CHECK(cv_got[cv_n - 1].high == 1 && cv_n > n);
+    seq_stop(q, 1), cv_run_ms(10);
+    CHECK(cv_got[cv_n - 1].high == 0); // stopped: low
+    n = cv_n;
+    cv_run_ms(500);
+    CHECK(cv_n == n);
+    // 7/8: a loop of three and a half beats, and the pulses stay a beat apart through it
+    q->sequence[q->current].sig_num = 7, q->sequence[q->current].sig_den = 8;
+    os.midi.cv = 1, frame(&in);
+    cv_n = 0, cv_now = 0;
+    seq_play(q, 1), cv_run_ms(4990);
+    CHECK(cv_n == 20 && cv_even(0, 250));
+    seq_stop(q, 1), cv_run_ms(10);
+    // Counted in: nothing until the first tick
+    q->sequence[q->current].sig_num = 4, q->sequence[q->current].sig_den = 4;
+    cv_n = 0, cv_now = 0;
+    seq_play_count_in(q, 1), cv_run_ms(2400);
+    CHECK(cv_n == 2 && fabs(cv_got[0].ms - 2000) < 0.1);
+    seq_stop(q, 1), cv_run_ms(10);
+    os.midi.cv = 0, frame(&in);
+    q->cv_out = 0;
+}
+
 static void test_status_lights(void) {
     seq_fresh();
     load_pad(0), load_pad(1);
@@ -11044,6 +11276,17 @@ static void test_status_lights(void) {
     for (int i = 0; i < 4000; i++) render(128);
     status_led(3, t + 9000);
     CHECK(status_red == 0 && status_green == 0 && status_blue == 0);
+    // On the MPC the frame's time is not given (0: read the clock): the flash must end there too
+    os.selected = 0;
+    status_led(1, 0);
+    engine_play_pad(&e, os_pad_slot(&os, 1), 100, 0);
+    render(128);
+    status_led(1, 0);
+    CHECK(status_red == 127 && status_blue == 127);
+    for (int i = 0; i < 4000; i++) render(128);
+    usleep(150000);
+    status_led(1, 0);
+    CHECK(status_red < 40 && status_blue > 0);
     os.selected = 0;
     os.screen = OS_MUTE, os.mute_type = MUTE_TRACK;
     struct seq_sequence *q = &os.seq.sequence[os.seq.current];
@@ -12879,6 +13122,8 @@ int main(int argc, char **argv) {
     test_purge_unused();
     test_disk_type_order();
     test_bank_jump();
+    test_analog_sync();
+    test_levels_scale(argc > 1 ? argv[1] : 0);
     test_status_lights();
     test_stereo_enhancer();
     test_knob_fx_padding();

@@ -70,7 +70,7 @@
   <div class="line">MIDI PRODUCTION CENTER</div>
   <div class="rule"></div>
   <div class="model">MPC 600 S</div>
-  <div class="ver">LA Version 2.3C &middot; for the Akai MPC Sample</div>
+  <div class="ver">LA Version 2.3D &middot; for the Akai MPC Sample</div>
   <div class="book">Operator&rsquo;s Manual</div>
   <div class="by">Copyright 1987&ndash;2027</div>
 </section>
@@ -106,7 +106,7 @@
 <p>It runs from the SD card. Nothing is flashed to the MPC Sample, and the original Akai software is left untouched: remove the card and the MPC Sample starts as it came.</p>
 
 <h2>Installing and Starting</h2>
-<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.3C.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
+<p>The MPC 600 S comes as a zip named with its version (for example <strong>MPC-600-S-OS-v2.3D.zip</strong>; <strong>mpc-os.zip</strong> when built from the source), an autorun package for the MPC Sample&rsquo;s SD card:</p>
 <ol>
   <li>Unzip it. Copy both the <span class="lcd">autorun</span> folder and the file <span class="lcd">autorun.sh</span> to the top level of an SD card (FAT32 or exFAT), unchanged.</li>
   <li>Akai firmware 1.4 and later: once, on the stock MPC Sample, press <span class="key">SHIFT + Pad 8</span> (MIDI Config) and turn on <strong>Dev Enhancements</strong>. At each start it then asks whether to run <span class="lcd">autorun.sh</span>: answer Yes. Firmware 1.3 needs neither.</li>
@@ -207,7 +207,17 @@
 <h2>Playing the Pads</h2>
 <p>Pads play the active track&rsquo;s program, through that track&rsquo;s mixer channel. <strong>Full Level</strong> (<span class="key">SHIFT + Pad 1</span>) plays every hit at full velocity. To have it on at every power-on, set <strong>Start Full Level</strong> on Additional Settings to ON.</p>
 <h3>16 Levels</h3>
-<p><span class="key">LEVELS</span> lays one sound across the 16 pads: <strong>Velocity</strong> (pad 1 softest to pad 16 hardest), then <strong>Tune</strong> (a chromatic scale, the root pad playing the sound&rsquo;s own pitch), then off. <span class="key">SHIFT + LEVELS</span> opens its page, where you choose the type, the sound and the root (A08 by default). In Tune, <span class="key">PAD BANK</span> reaches further up and down: 128 tunings in all. On a MIDI track (or with Local Mode off) the levels go out over MIDI: Velocity sends the sound&rsquo;s note at 16 velocities, Tune sends its note moved a semitone a pad from the root.</p>
+<p><span class="key">LEVELS</span> lays one sound across the 16 pads: <strong>Velocity</strong> (pad 1 softest to pad 16 hardest), then <strong>Tune</strong> (a chromatic scale, the root pad playing the sound&rsquo;s own pitch), then <strong>Scale</strong>, then off. <span class="key">SHIFT + LEVELS</span> opens its page, where you choose the type, the sound and the root (A08 by default). In Tune, <span class="key">PAD BANK</span> reaches further up and down: 128 tunings in all. On a MIDI track (or with Local Mode off) the levels go out over MIDI: Velocity sends the sound&rsquo;s note at 16 velocities, Tune sends its note moved a semitone a pad from the root.</p>
+<p><strong>Scale</strong> (Pad Perform) plays one sound like an instrument, in a scale. Press <span class="key">LEVELS</span> three times, or on the 16 Levels page press <span class="key">B2</span> until it reads <span class="lcd">&lt;Scale&gt;</span>. Pad A01 plays the <strong>Key</strong> and each pad after it the next note of the <strong>Scale</strong> (35 of them); <span class="key">PAD BANK</span> goes on upward, and the pads that play the Key are lit brighter. Pads past the range the sound can be tuned over (64 semitones down, 63 up) are dark and silent.</p>
+<ul>
+  <li>A note lasts as long as its pad is held, even if the sound is a one-shot, and fades with the sound&rsquo;s own Decay. Several notes sound at once, even if the pad is set to Mono. The pad&rsquo;s own settings are not changed, and recorded notes play back the same way.</li>
+  <li><strong>Chord</strong>: OFF, one note a pad (hold several for a chord); TRIAD or 7TH, each pad plays a whole chord made of the scale&rsquo;s notes. With the arpeggiator on, it runs through the chord.</li>
+  <li><strong>Sample is a</strong>: the note the sample itself plays (C to start). Set it to match the sample, and the Key and MIDI IN keys sound at their true pitch.</li>
+  <li><strong>Octave</strong>: moves all the pads up or down. At 0, pad A01 is the Key nearest the sample&rsquo;s own pitch.</li>
+  <li>On a MIDI track the scale&rsquo;s notes go out over MIDI, pad A01 starting from the octave of middle C. MIDI IN keys play every semitone, not only the scale&rsquo;s.</li>
+</ul>
+<p>Notes are made by playing the sample faster or slower, so high notes are shorter and low ones longer. In Step Edit, a pad enters its whole chord; on the Grid each row is a note of the scale, put in one at a time.</p>
+{{shot:levels_scale|16 Levels, type SCALE}}
 
 <!-- ===================================================================================== -->
 <h1 class="chapter" id="ch3"><small>Chapter 3</small>Recording Sequences</h1>
@@ -1444,6 +1454,7 @@
 <h2>MIDI Settings</h2>
 <p><span class="key">SHIFT + Pad 8</span>: Ext and USB MIDI, Base and Receive channels, Sync (send or receive MIDI clock), Local Mode, Soft Thru, and the sustain pedal (normal, to duration, or footswitch).</p>
 <p><strong>Sync: RECEIVE</strong> follows the MIDI clock from the port set in <strong>Sync In</strong> (EXT for the MIDI IN jack, USB for a computer): its Start, Continue and Stop work the sequence, and the sequence is kept locked to the clocks as they come, a little faster or slower as needed, waiting when they stop. The tempo shown follows within a beat of a start. PLAY on the MPC still plays on its own until a clock comes. <strong>SEND</strong> sends Start, clocks and Stop with the sequence.</p>
+<p><strong>Analog Sync</strong> (under Sync) sends pulses from the <strong>SYNC OUT</strong> jack while the sequence plays, for modular systems and synths with an analogue sync input: OFF (to start), or 1, 2, 4 or 8 pulses a beat. Volcas and Pocket Operators take 2. Each pulse is high for half its length; the first is on the first beat, after any count-in, and the jack is low when the sequence stops. It works whatever Sync is set to, and with Sync on RECEIVE it follows the clock coming in. Faster rates are not offered: the MPC Sample&rsquo;s panel, which drives the jack, misses pulses that come too fast, and at 8 a beat with a high tempo it may miss some.</p>
 <p><strong>Tempo Source</strong> (under Sync): <strong>SEQUENCE</strong>, to start, plays each sequence at its own stored BPM, as always. <strong>MASTER</strong> plays every sequence at one master tempo, set in <strong>Master BPM</strong> just under it (whole BPM steps; the main page&rsquo;s BPM field, K2 and tap tempo set it too, in tenths). It can be changed while the sequence plays and is followed at once. Sequences loaded or switched to keep their own BPM stored but play at the master&rsquo;s; set Tempo Source back to SEQUENCE and each plays at its own again. Both are saved with the settings.</p>
 {{shot:midi_tempo_master|MIDI Settings: Tempo Source MASTER}}
 <p><strong>Footswitch</strong>: with Sustain set to FOOTSWITCH, a pedal works the transport instead of holding notes. Most footswitches reach the MPC through a MIDI keyboard or controller, which sends the pedal as a MIDI CC (usually 64, the sustain pedal) on its own channel. Four more fields, under Footswitch, make it work with whatever is sending it:</p>

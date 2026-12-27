@@ -38,6 +38,7 @@ struct seq_note {
     uint8_t vel;
     uint8_t fresh; // recorded this pass ahead of the play position, so not played again until next pass
     int8_t tune;   // DRUM and S600: semitones from the pad's pitch (16 Levels Tune, MIDI notes in)
+    uint8_t perform; // played with 16 Levels Scale (Pad Perform): held for its length, and poly
 };
 
 // Recorded fader moves: one sound parameter of one pad, at a tick. value is 0..127.
@@ -158,7 +159,7 @@ struct seq {
     // 16 Levels only its own level (tune or velocity; SEQ_ANY: any).
     struct {
         int note, tune, vel;
-    } erase_on[16];
+    } erase_on[64]; // 16 pads, up to four notes each
     int erase_n;
     struct {
         int open, seq, track, note, tune;
@@ -176,7 +177,11 @@ struct seq {
         int tune;
         int order; // when it was pressed, for the arpeggiator's AS PLAYED
         int held;  // the pad is still down (Latch keeps a pad playing after it lets go)
+        int perform, nadd, add[3]; // as perform below, when it was pressed
     } rep[16];
+    // 16 Levels Scale: the hits now being played are Pad Perform's (set before each hit, by the
+    // UI thread), and the other notes of the chord, in semitones from the hit's own.
+    int perform, nadd, add[3];
     // Arpeggiator: the Note Repeat page's Type ARPEGGIATOR. The held pads play one step at a
     // time in the pattern, on the same grid and rate.
     int arp, arp_pattern;
@@ -195,8 +200,8 @@ struct seq {
     // Notes the audio thread recorded, for the UI thread to insert (it may allocate).
     struct {
         uint32_t tick;
-        int seq, track, note, vel, dur, tune;
-    } recq[128];
+        int seq, track, note, vel, dur, tune, perform;
+    } recq[256];
     int nrecq;
     // While recording fader moves: the last tick recorded for each parameter this take, so a
     // new move replaces what it passes over instead of piling up on the old one.
@@ -206,6 +211,13 @@ struct seq {
     void (*midi_send)(const unsigned char *m, int n);
     int midi_off;  // Ext MIDI off: nothing goes out
     int sync_send; // Sync SEND: MIDI clock, start and stop go out with the sequence
+    // Analog Sync: pulses at the SYNC OUT jack while the sequence plays, cv_rate a beat (0: OFF), each
+    // high for half its length. cv_out (NULL without the jack) sets its level delay_ms from now;
+    // called from the audio thread. cv_pos counts ticks from the start and runs on through a loop,
+    // so the pulses stay even when a sequence is not a whole number of them long.
+    void (*cv_out)(int high, double delay_ms);
+    int cv_rate, cv_going, cv_high;
+    double cv_pos;
     // Sync RECEIVE: the sequence follows the clocks that come in (4 ticks each) rather than
     // running free at its tempo: sync_clocks counted since its start, sync_played the ticks
     // played since then. Ahead, it slows or waits; behind, it hurries, so it stays locked.

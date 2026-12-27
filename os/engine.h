@@ -130,6 +130,7 @@ struct event {
     // The track mixer: which track played it (1 + its number, 0 none), how far its level is
     // down (0 full, 100 silent) and its pan, added to the pad's.
     int track, track_cut, track_pan;
+    int perform; // a Pad Perform note: held and poly (engine_play_pad_perform)
     int restart; // from the sequencer: a looping one-shot starts over each time, never toggles off
     int glide_ms; // a slide (step patterns): the voice of this pad playing from_key glides to the new key instead
     int from_key; // the note slid from (another note of the pad, held or playing, is never taken)
@@ -149,6 +150,7 @@ struct voice {
     int pad;
     int key;      // semitones from the pad's pitch
     int layer;    // 1 for an S600 note's second layer
+    int perform;  // a Pad Perform note
     int track, track_cut, track_pan; // from the track mixer, as in struct event
     float glide;  // portamento: semitones still to slide, shrinking to 0
     int glide_ms; // a slide's own time, overriding Portamento's while it lasts (0: none)
@@ -302,6 +304,11 @@ void engine_play_pad(struct engine *e, int pad, int vel, int offset);
 void engine_release_pad(struct engine *e, int pad);
 void engine_play_pad_key(struct engine *e, int pad, int vel, int key, int offset);
 void engine_play_pad_mix(struct engine *e, int pad, int vel, int key, int offset, int track, int level, int pan);
+// As those two, a Pad Perform note: held like an instrument's (until released, whatever the pad's
+// Note On says) and poly, so chords sound on a Mono pad. The pad's own settings are not changed.
+void engine_play_pad_perform(struct engine *e, int pad, int vel, int key, int offset, int track, int level, int pan);
+int engine_note_on_perform(struct engine *e, int pad, int vel, int key, const struct sample *s, const struct sample *s2,
+                           const struct pad_params *p, int track, int level, int pan);
 // As engine_play_pad_mix, sliding a voice of the pad still sounding to the new key over glide_ms
 // (its envelopes carry on), or starting one if none is.
 void engine_play_pad_glide(struct engine *e, int pad, int vel, int key, int offset, int track, int level, int pan, int glide_ms, int from_key);
