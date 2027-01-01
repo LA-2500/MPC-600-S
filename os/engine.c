@@ -461,6 +461,7 @@ static int keymap_note(const struct engine *e, const struct event *ev, struct ev
 }
 
 static void count_hit(struct engine *e, int pad, const struct voice *v) {
+    if (e->started && v && pad >= 0 && pad < ENGINE_SLOTS && v->track > 0 && v->track < ENGINE_TRACKS) e->started[v->track][pad] = 1;
     if (v && pad >= 0 && pad < ENGINE_SLOTS) atomic_fetch_add_explicit(&e->hits[pad], 1u, memory_order_relaxed);
 }
 
@@ -1069,6 +1070,16 @@ void engine_render(struct engine *e, float *out, int frames) {
     for (int i = 0; i < ENGINE_VOICES; i++) {
         struct voice *v = &e->voice[i];
         if (v->stage == V_FREE) continue;
+        if (e->started) { // only finding out what plays
+            v->stage = V_FREE;
+            continue;
+        }
+        if (e->only_slot && v->pad != e->only_slot - 1) { // not the pad being exported: run, unheard
+            float none[ENGINE_MAX_BLOCK * 2];
+            memset(none, 0, (size_t)frames * 2 * sizeof(float));
+            render_voice(v, none, frames, bend, mod);
+            continue;
+        }
         float *to = out; // a track with its EQ on mixes into its bus
         for (int b = 0; b < ENGINE_BUSES && v->track > 0; b++)
             if (e->bus[b].track == v->track) to = e->bus[b].buf;

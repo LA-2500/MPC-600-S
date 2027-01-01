@@ -635,7 +635,8 @@ static const struct {
      "banks). Nothing is recorded or changed until <Load>.\n"
      "B2 <Prev On> turns it on or off (the same setting as Sample Select's).\f"
      "EXPORT: a sequence or song as a folder of WAVs: each track with notes (mono or stereo), "
-     "and the stereo mix with Master FX.\n"
+     "and the stereo mix with Master FX. Tracks: PADS writes each pad of each track as its own "
+     "stereo WAV, all the same length, to line up in a DAW.\n"
      "MIXDOWN SEQ, MIXDOWN SONG: the stereo mix alone, one WAV.\f"
      "Shift+SAMPLE SELECT opens this on SAVE SAMPLE."},
     {OS_BROWSER, -1, "Sample Select",

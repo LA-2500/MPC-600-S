@@ -18,7 +18,7 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.3G"
+#define OS_NUMBER "2.3H"
 #define OS_VERSION "LA Version " OS_NUMBER " (12/20/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
@@ -554,7 +554,7 @@ struct os {
     int disk_xpm_layers;          // LOAD MPC XPM PROGRAM's Layers: XPM_LOUDEST, a layer's number 1-8, XPM_MIX
     int disk_page;                // LOAD: 0 the settings (Mode, Type, Into, Clear all), 1 the files (as Load Files)
     int disk_snd3000;             // SAVE .SND: as the MPC 3000 writes one (else the 2000XL's)
-    int disk_tracks, disk_mix;    // EXPORT: tracks 0 none, 1 mono, 2 stereo; the mix with Master FX
+    int disk_tracks, disk_mix;    // EXPORT: tracks 0 none, 1 mono, 2 stereo, 3 each pad; the mix with Master FX
     int disk_ask, disk_pending, disk_renaming; // a question up, an action next frame ('S' 'L' 'E' 'D' 'R')
     char disk_name[40];
     struct disk_job *disk_job;    // an export running in the background, or NULL

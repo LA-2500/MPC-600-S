@@ -1111,7 +1111,10 @@ struct disk_job {
 
 // One render of the sequence (or song) into a WAV: one track alone (track >= 0, no Master FX),
 // or the whole mix with the Track FX and the Master FX. Ends 2 s after the music.
-static int render(struct os *s, int song, int which, int track, int mono, const char *path, struct disk_job *j) {
+// slot >= 0: of that track, one engine slot (a pad) alone. started: nothing is rendered or written,
+// only what each track plays is marked there, [1 + track][slot], muted tracks too.
+static int render(struct os *s, int song, int which, int track, int slot, int mono, const char *path, struct disk_job *j,
+                  unsigned char (*started)[ENGINE_SLOTS]) {
     struct engine *e = calloc(1, sizeof *e);
     struct seq *q = malloc(sizeof *q);
     struct master *m = calloc(1, sizeof *m);
@@ -1124,6 +1127,7 @@ static int render(struct os *s, int song, int which, int track, int mono, const 
     struct fx_rack *rk = calloc(1, sizeof *rk);
     if (!e || !q || !m || !ic) goto done;
     engine_init(e);
+    e->only_slot = slot + 1, e->started = started;
     memcpy(e->pad, s->engine->pad, sizeof e->pad); // every pad as the engine has it now
     memcpy(e->bus, s->engine->bus, sizeof e->bus); // the track EQs
     memcpy(e->km, s->engine->km, sizeof e->km);       // S600 MULTI instruments: their key maps
@@ -1151,9 +1155,9 @@ static int render(struct os *s, int song, int which, int track, int mono, const 
     for (int n2 = 0; n2 < SEQ_COUNT; n2++) q->sequence[n2].loop_bar = 0; // once through, not round and round
     for (int n2 = 0; n2 < SEQ_COUNT; n2++) // only the track asked for, or all as mixed
         for (int t = 0; t < SEQ_TRACKS; t++)
-            if (track >= 0) q->sequence[n2].track[t].mute = t != track, q->sequence[n2].track[t].solo = 0;
+            if (track >= 0 || started) q->sequence[n2].track[t].mute = !started && t != track, q->sequence[n2].track[t].solo = 0;
     e->hook = seq_audio_block, e->hook_ctx = q;
-    if (track < 0) { // the mix: its sends and Track FX, then Master FX
+    if (track < 0 && !started) { // the mix: its sends and Track FX, then Master FX
         if (fx_chain_init(&c) != 0) goto done;
         for (int i = 0; i < FX_SLOTS; i++) {
             atomic_store(&c.type[i], atomic_load(&s->fx.type[i]));
@@ -1181,6 +1185,11 @@ static int render(struct os *s, int song, int which, int track, int mono, const 
     float block[BLK * 2];
     while (tail < 44100 * 2 && n < limit) {
         engine_render(e, block, BLK);
+        if (started) {
+            n += BLK;
+            if (q->mode == SEQ_STOPPED) break;
+            continue;
+        }
         if (track < 0 && m->vfx) master_process(m, block, BLK);
         if (n + BLK > cap) {
             long nc = cap ? cap * 2 : 44100 * 30;
@@ -1192,6 +1201,10 @@ static int render(struct os *s, int song, int which, int track, int mono, const 
         n += BLK;
         if (j) atomic_store_explicit(&j->frames, n, memory_order_relaxed);
         if (q->mode == SEQ_STOPPED) tail += BLK;
+    }
+    if (started) {
+        rc = 0;
+        goto done;
     }
     struct sample *w = sample_new((int32_t)n, mono ? 1 : 2, 44100);
     if (!w) goto done;
@@ -1231,27 +1244,64 @@ static void safe_name(const char *in, char *out, size_t n) {
     out[j] = 0;
 }
 
-// tracks: 0 none, 1 mono, 2 stereo. mix: the stereo mix with Master FX. Returns files written.
+// An exported pad's file: "T01 A03 Snare", and its program too where a song's step changes it.
+static void pad_file_name(struct os *s, int track, int kit0, int slot, char *out, size_t n) {
+    int synth = slot >= ENGINE_S600, i = slot % ENGINE_S600, kit = i / ENGINE_PROGRAM_PADS, pad = i % ENGINE_PROGRAM_PADS;
+    const struct os_pad *p = &s->programs[kit].pads[pad];
+    char nm[40], pg[16] = "";
+    safe_name(synth ? "Instrument" : p->name[0] ? p->name : "Pad", nm, sizeof nm);
+    if (kit != kit0) snprintf(pg, sizeof pg, "P%02d ", kit + 1);
+    snprintf(out, n, "T%02d %s%c%02d %s", track + 1, pg, 'A' + pad / 16, pad % 16 + 1, nm);
+}
+
+// Every pad each track plays, a stereo WAV each, all as long as the music: they line up in a DAW.
+static int export_pads(struct os *s, int song, int which, int mix, const char *dir, struct disk_job *j) {
+    unsigned char (*started)[ENGINE_SLOTS] = calloc(ENGINE_TRACKS, sizeof *started);
+    int written = 0, n = mix != 0, at = mix != 0;
+    char p[800], nm[80];
+    if (!started) return 0;
+    if (j && !mix) snprintf(j->label, sizeof j->label, "Finding the pads");
+    if (render(s, song, which, -1, -1, 0, 0, 0, started) != 0) goto done;
+    for (int t = 0; t < SEQ_TRACKS; t++)
+        for (int k = 0; k < ENGINE_SLOTS; k++) n += started[t + 1][k];
+    if (j) atomic_store(&j->files, n);
+    for (int t = 0; t < SEQ_TRACKS; t++) {
+        int kit0 = s->seq.sequence[song >= 0 ? s->seq.song[song].step[0].seq : which].track[t].kit;
+        for (int k = 0; k < ENGINE_SLOTS; k++) {
+            if (!started[t + 1][k]) continue;
+            pad_file_name(s, t, kit0, k, nm, sizeof nm);
+            snprintf(p, sizeof p, "%s/%s.wav", dir, nm);
+            if (j) snprintf(j->label, sizeof j->label, "%.28s", nm), atomic_store(&j->file, ++at);
+            if (render(s, song, which, t, k, 0, p, j, 0) == 0) written++;
+        }
+    }
+done:
+    free(started);
+    return written;
+}
+
+// tracks: 0 none, 1 mono, 2 stereo, 3 each pad of each track (stereo). mix: the stereo mix with Master FX. Returns files written.
 static int export_files(struct os *s, int song, int which, int tracks, int mix, const char *dir, struct disk_job *j) {
     if (make_dirs(dir) != 0) return -1;
     int written = 0, n = mix != 0, at = 0;
     char p[700], nm[40];
     unsigned char used[SEQ_TRACKS];
     tracks_used(s, song, which, used);
-    for (int t = 0; tracks && t < SEQ_TRACKS; t++) n += used[t];
+    for (int t = 0; tracks && tracks != 3 && t < SEQ_TRACKS; t++) n += used[t];
     if (j) atomic_store(&j->files, n);
     if (mix) {
         snprintf(p, sizeof p, "%s/Mix.wav", dir);
         if (j) snprintf(j->label, sizeof j->label, "Mix (with Master FX)"), atomic_store(&j->file, ++at);
-        if (render(s, song, which, -1, 0, p, j) == 0) written++;
+        if (render(s, song, which, -1, -1, 0, p, j, 0) == 0) written++;
     }
+    if (tracks == 3) return written + export_pads(s, song, which, mix, dir, j);
     for (int t = 0; tracks && t < SEQ_TRACKS; t++) {
         if (!used[t]) continue;
         const struct seq_track *k = &s->seq.sequence[song >= 0 ? s->seq.song[song].step[0].seq : which].track[t];
         safe_name(k->name[0] ? k->name : "Track", nm, sizeof nm);
         snprintf(p, sizeof p, "%s/T%02d %s.wav", dir, t + 1, nm);
         if (j) snprintf(j->label, sizeof j->label, "Track %02d %.14s", t + 1, nm), atomic_store(&j->file, ++at);
-        if (render(s, song, which, t, tracks == 1, p, j) == 0) written++;
+        if (render(s, song, which, t, -1, tracks == 1, p, j, 0) == 0) written++;
     }
     return written;
 }
@@ -1266,7 +1316,7 @@ static void *export_run(void *arg) {
         atomic_store(&j->files, 1);
         snprintf(j->label, sizeof j->label, "Mixdown (with Master FX)");
         atomic_store(&j->file, 1);
-        j->rc = render(j->s, j->song, j->which, -1, 0, j->dir, j) == 0 ? 1 : 0;
+        j->rc = render(j->s, j->song, j->which, -1, -1, 0, j->dir, j, 0) == 0 ? 1 : 0;
     } else {
         j->rc = export_files(j->s, j->song, j->which, j->tracks, j->mix, j->dir, j);
     }
@@ -2550,7 +2600,7 @@ static void disk_frame_in(struct os *s, struct ui *u, const struct input *in) {
         case DF_SNDFMT: s->disk_snd3000 = d > 0; break;
         case DF_CLEAR: s->disk_clear = d > 0; break;
         case DF_XPML: s->disk_xpm_layers = clampi(s->disk_xpm_layers + d, XPM_LOUDEST, XPM_MIX); break;
-        case DF_TRACKS: s->disk_tracks = clampi(s->disk_tracks + d, 0, 2); break;
+        case DF_TRACKS: s->disk_tracks = clampi(s->disk_tracks + d, 0, 3); break;
         case DF_MIX: s->disk_mix = d > 0; break;
         case DF_FILE: s->disk_file = clampi(s->disk_file + d, 0, s->disk_nfiles > 0 ? s->disk_nfiles - 1 : 0), disk_keep_bar(s); break;
         case DF_NAME: { // the wheel the character, - and + the place in the name; ERASE a letter, Shift + ERASE all
@@ -2683,7 +2733,7 @@ static void disk_frame_in(struct os *s, struct ui *u, const struct input *in) {
         else lcd_text(u, 7, 7, v);
     }
     if (m == DISK_EXPORT && !is_mixdown(s->disk_type)) {
-        static const char *const TR[3] = {"NONE", "MONO", "STEREO"};
+        static const char *const TR[4] = {"NONE", "MONO", "STEREO", "PADS"};
         lcd_text(u, 0, 6, "Tracks:");
         snprintf(v, sizeof v, " %s ", TR[s->disk_tracks]);
         if (s->disk_cursor == DF_TRACKS) lcd_inverse(u, 7, 6, v);

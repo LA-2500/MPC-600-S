@@ -9,6 +9,7 @@
 #include "wav.h"
 #include "snd.h"
 #include "seqimport.h"
+#include <dirent.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -12124,6 +12125,69 @@ static void test_export_progress(const char *shot_dir) {
     os.data_dir = 0;
 }
 
+// EXPORT, Tracks: PADS. Each pad of each track alone; together they are the track, mute groups and all.
+static void test_export_pads(const char *shot_dir) {
+    seq_fresh();
+    char dir[] = "/tmp/claude-mpc-card-XXXXXX", p[800], rm[700];
+    CHECK(mkdtemp(dir) != 0);
+    load_pad(0), load_pad(1), load_pad(2), load_pad(3);
+    snprintf(os.pads[0].name, sizeof os.pads[0].name, "Kick");
+    snprintf(os.pads[1].name, sizeof os.pads[1].name, "Hat/Open");
+    os.pads[0].p.mute_group = os.pads[1].p.mute_group = 1; // pad 2 cuts pad 1 off
+    os.pads[2].p.pan = -30;
+    for (int i = 0; i < 4; i++) os.pads[i].p.volume = 50; // together under full scale: the files clip there
+    for (int i = 0; i < 4; i++) os_pad_push(&os, i);
+    render(128);
+    struct seq *sq = &os.seq;
+    sq->sequence[0].bars = 1;
+    seq_add_note(sq, 0, 0, 0, 0, 100, 24);
+    seq_add_note(sq, 0, 0, 48, 1, 90, 24);
+    seq_add_note(sq, 0, 0, 96, 0, 70, 24);
+    seq_add_note(sq, 0, 0, 200, 2, 110, 24);
+    seq_add_note(sq, 0, 1, 96, 0, 100, 24); // the same pad on a second track, muted: a file of its own
+    sq->sequence[0].track[1].mute = 1;
+    CHECK(disk_export(&os, -1, 0, 2, 0, dir) == 2);
+    CHECK(disk_export(&os, -1, 0, 3, 0, dir) == 4); // pad 4 plays nothing: no file
+    static const char *const F[3] = {"T01 A01 Kick", "T01 A02 Hat_Open", "T01 A03 Hit"};
+    struct sample *w[3], *whole = 0;
+    DIR *d = opendir(dir);
+    for (struct dirent *e2; d && (e2 = readdir(d));)
+        if (strncmp(e2->d_name, "T01 ", 4) == 0 && strncmp(e2->d_name, "T01 A0", 6) != 0)
+            snprintf(p, sizeof p, "%s/%s", dir, e2->d_name), whole = wav_load(p);
+    if (d) closedir(d);
+    int ok = whole != 0;
+    for (int i = 0; i < 3; i++) {
+        snprintf(p, sizeof p, "%s/%s.wav", dir, F[i]);
+        w[i] = wav_load(p);
+        ok &= w[i] && whole && w[i]->frames == whole->frames && w[i]->channels == 2;
+    }
+    CHECK(ok);
+    float worst = 0, peak[3] = {0};
+    for (long i = 0; ok && i < (long)whole->frames * 2; i++) {
+        float sum = 0;
+        for (int k = 0; k < 3; k++) sum += w[k]->data[i], peak[k] = fmaxf(peak[k], fabsf(w[k]->data[i]));
+        worst = fmaxf(worst, fabsf(sum - whole->data[i]));
+    }
+    CHECK(worst < 1e-5f);
+    CHECK(peak[0] > 0.05f && peak[1] > 0.05f && peak[2] > 0.05f);
+    for (int i = 0; i < 3; i++)
+        if (w[i]) sample_free(w[i]);
+    if (whole) sample_free(whole);
+    snprintf(p, sizeof p, "%s/T02 A01 Kick.wav", dir);
+    CHECK(access(p, F_OK) == 0);
+    os.data_dir = dir;
+    disk_open(&os, DISK_EXPORT, DISK_SEQUENCE);
+    os.disk_tracks = 3, os.disk_mix = 1;
+    struct input in = blank();
+    frame(&in);
+    if (shot_dir) write_shot(shot_dir, "export_pads");
+    os.disk_tracks = 2;
+    os.data_dir = 0;
+    snprintf(rm, sizeof rm, "rm -rf %s", dir);
+    CHECK(system(rm) == 0);
+    os.screen = OS_MAIN;
+}
+
 static void test_loop_in_sequence(void) {
     // A looping one-shot at the start of each pass sounds every pass (it does not toggle off).
     seq_fresh();
@@ -13353,6 +13417,7 @@ int main(int argc, char **argv) {
     test_prefs(argc > 1 ? argv[1] : 0);
     test_disk(argc > 1 ? argv[1] : 0);
     test_export_progress(argc > 1 ? argv[1] : 0);
+    test_export_pads(argc > 1 ? argv[1] : 0);
     test_song(argc > 1 ? argv[1] : 0);
     test_seq_copy(argc > 1 ? argv[1] : 0);
     test_arp_steps(argc > 1 ? argv[1] : 0);

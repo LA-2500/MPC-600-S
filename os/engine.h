@@ -257,6 +257,11 @@ struct engine {
     atomic_int outs_on, outs_by_track, outs_keep;
     _Atomic unsigned char trk_out[ENGINE_TRACKS], trk_ovol[ENGINE_TRACKS]; // each track's output, and its level there (0-100)
     float outs[ENGINE_OUTS][ENGINE_MAX_BLOCK];
+    // EXPORT's own engines only (0 in the one that plays). only_slot: 1 + the one slot heard; every
+    // other voice still runs, so mute groups and mono cut it as ever, but is thrown away. started:
+    // [track number][slot] marked as notes start, and no voice rendered at all: what a sequence plays.
+    int only_slot;
+    unsigned char (*started)[ENGINE_SLOTS];
 };
 
 void engine_init(struct engine *e);
