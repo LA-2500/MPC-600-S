@@ -9,6 +9,8 @@
 
 static const char *const BUTTONS[BUTTON_LIGHTS] = {"RED", "WHITE", "PINK", "OFF"};
 static const char *const PADS[PAD_LIGHTS] = {"BLUE", "RED", "WHITE", "OFF"};
+static const char *const FLASHES[HIT_FLASHES] = {"ONCE", "BLINK", "OFF"};
+static const char *const COLORS[LIGHT_COLORS] = {"BLUE", "RED", "WHITE", "GREEN", "YELLOW", "ORANGE", "PURPLE", "PINK", "CYAN"};
 static const char *const RES[SEQ_RES_COUNT] = {"MPC 3000", "MPC 2000", "SP12", "MPC60"};
 static const int PPQN[SEQ_RES_COUNT] = {96, 96, 24, 96};
 // The order the wheel shows them in (the MPC60 was added after the others were saved as numbers).
@@ -19,9 +21,11 @@ static const int RES_ORDER[SEQ_RES_COUNT] = {SEQ_RES_MPC3000, SEQ_RES_MPC60, SEQ
 enum { PF_BUTTONS, PF_PADS, PF_THRESH, PF_SCREEN, PF_LAYOUT, PF_RES, PF_USBOUT, PF_BPM, PF_BARS, PF_TC, PF_SWING, // page 1
        PF_LOOPCONV, PF_AUTOROOT, PF_RATE, PF_BITS, PF_AA, PF_NORM, PF_THRU, PF_MODE, PF_KNOB, PF_MUTE, // page 2
        PF_OUTSDAW, PF_ROUTING, PF_WHEEL, PF_ASRLOOK, // page 3
-       PF_SAMPLIGHTS, PF_WAVE, PF_FULL, // page 1, under Pad Lights, Layout and Start Swing
+       PF_SAMPLIGHTS, PF_WAVE, PF_FULL, // page 2, Pad Colors; page 1, under Layout and Start Swing
        PF_USB48, // page 3, under USB Audio Out
-       PF_GRIDWHEEL, PF_FIELDS }; // page 3, Step Edit
+       PF_GRIDWHEEL, // page 3, Step Edit
+       PF_SOUNDCOL, PF_SELCOL, PF_HITCOL, PF_HITFLASH, // page 2, under Lights to Sample
+       PF_SCALE, PF_FIELDS }; // page 3, 16 Levels
 static const char *const MODES[REC_MODES] = {"STEREO", "MONO LFT", "MONO RGT", "MONO LR"};
 static const int BITS[] = {4, 8, 12, 16};
 static const char *const KNOB_NAMES[KNOB_MODES] = {"CATCH", "JUMP", "SCALE"};
@@ -81,6 +85,14 @@ static void change(struct os *s, int f, int d, int shift) {
     case PF_BUTTONS: s->button_lights = clampi(s->button_lights + d, 0, BUTTON_LIGHTS - 1); break;
     case PF_PADS: s->pad_lights = clampi(s->pad_lights + d, 0, PAD_LIGHTS - 1); break;
     case PF_SAMPLIGHTS: s->sample_lights = d > 0; return; // OFF (to start)
+    case PF_SCALE: // OFF (to start): LEVELS is Velocity, Tune, off
+        s->scale_on = d > 0;
+        if (!s->scale_on && s->levels_type == LEVELS_SCALE) levels_tune(s);
+        return;
+    case PF_SOUNDCOL: s->sound_color = clampi(s->sound_color + d, 0, LIGHT_COLORS - 1); return;
+    case PF_SELCOL: s->selected_color = clampi(s->selected_color + d, 0, LIGHT_COLORS - 1); return;
+    case PF_HITCOL: s->hit_color = clampi(s->hit_color + d, 0, LIGHT_COLORS - 1); return;
+    case PF_HITFLASH: s->hit_flash = clampi(s->hit_flash + d, 0, HIT_FLASHES - 1); return;
     case PF_WAVE: s->wave_left = d > 0; return; // CENTER (to start) or LEFT
     case PF_FULL: s->start_full = d > 0; return; // OFF (to start): Full Level (SHIFT + Pad 1) as it is at power-on
     case PF_THRESH: s->pad_threshold = clampi(s->pad_threshold + d, 1, 60); break;
@@ -140,16 +152,18 @@ static void change(struct os *s, int f, int d, int shift) {
 #define PF_HEAD(name) {-2, name}
 struct pf_line { int f; const char *text; };
 static const struct pf_line PAGE1[] = {
-    PF_HEAD("Lights and Screen"), {PF_BUTTONS, 0}, {PF_PADS, 0}, {PF_SAMPLIGHTS, 0}, {PF_THRESH, 0}, {PF_SCREEN, 0}, {PF_LAYOUT, 0}, {PF_WAVE, 0},
+    PF_HEAD("Lights and Screen"), {PF_BUTTONS, 0}, {PF_PADS, 0}, {PF_THRESH, 0}, {PF_SCREEN, 0}, {PF_LAYOUT, 0}, {PF_WAVE, 0},
     PF_HEAD("Sequencer"), {PF_RES, 0}, {PF_BPM, 0}, {PF_BARS, 0}, {PF_TC, 0}, {PF_SWING, 0}, {PF_FULL, 0}, {PF_MUTE, 0},
     PF_HEAD("Knobs and Wheel"), {PF_KNOB, 0}, {PF_WHEEL, 0}, {-1, 0}};
 static const struct pf_line PAGE2[] = {
     PF_HEAD("Recording Preferences"), {PF_RATE, 0}, {PF_BITS, 0}, {PF_AA, 0}, {PF_NORM, 0}, {PF_THRU, 0}, {PF_MODE, 0},
-    PF_HEAD("Sampling"), {PF_LOOPCONV, 0}, {PF_AUTOROOT, 0}, {-1, 0}};
+    PF_HEAD("Sampling"), {PF_LOOPCONV, 0}, {PF_AUTOROOT, 0},
+    PF_HEAD("Pad Colors"), {PF_SAMPLIGHTS, 0}, {PF_SOUNDCOL, 0}, {PF_SELCOL, 0}, {PF_HITCOL, 0}, {PF_HITFLASH, 0}, {-1, 0}};
 static const struct pf_line PAGE3[] = {
     PF_HEAD("USB Audio"), {PF_USBOUT, 0}, {PF_USB48, 0}, {PF_OUTSDAW, 0},
     PF_HEAD("Effects"), {PF_ROUTING, 0}, {PF_ASRLOOK, 0},
-    PF_HEAD("Step Edit"), {PF_GRIDWHEEL, 0}, {-1, 0}};
+    PF_HEAD("Step Edit"), {PF_GRIDWHEEL, 0},
+    PF_HEAD("16 Levels"), {PF_SCALE, 0}, {-1, 0}};
 static const struct pf_line *const PAGES[3] = {PAGE1, PAGE2, PAGE3};
 
 // The fields of a page, in the cursor's order; how many.
@@ -208,7 +222,8 @@ void prefs_frame(struct os *s, struct ui *u, const struct input *in) {
     const char *labels[PF_FIELDS] = {"Button Lights", "Pad Lights", "Pad Thresh", "Screen", "Layout", "Sequencer Res", "USB Audio Out", "Start BPM", "Start Bars",
                                      "Start TC", "Start Swing", "Loop Conv", "Root Auto-Detect", "Sample Rate", "Bit Rate", "Anti-Aliasing",
                                      "Normalize", "Input Thru", "Rec Mode", "Knob Mode", "Track Mute",
-                                     "Outs to DAW", "FX Routing", "Wheel Turn", "ASR-10 Look", "Lights to Sample", "Zoomed Wave", "Start Full Level", "USB 48 kHz", "Grid Wheel"};
+                                     "Outs to DAW", "FX Routing", "Wheel Turn", "ASR-10 Look", "Lights to Sample", "Zoomed Wave", "Start Full Level", "USB 48 kHz", "Grid Wheel",
+                                     "Sample Color", "Selected Color", "Hit Color", "Hit Flash", "Scale"};
     char bpm[12], sw[8], bars[8], thresh[8], rate[16], bits[8], res[24];
     snprintf(thresh, sizeof thresh, "%d", s->pad_threshold);
     snprintf(bars, sizeof bars, "%d", s->start_bars);
@@ -227,7 +242,8 @@ void prefs_frame(struct os *s, struct ui *u, const struct input *in) {
                                      s->seq.mute_next ? "NEXT NOTE" : "AT ONCE", s->outs_daw ? "ON" : "OFF",
                                      s->fx_routing == ROUTE_RACK ? "V2.2" : "CLASSIC", s->wheel_fields ? "FIELD" : "VALUE", s->asr_look_off ? "OFF" : "ON",
                                      s->sample_lights ? "ON" : "OFF", s->wave_left ? "LEFT" : "CENTER", s->start_full ? "ON" : "OFF",
-                                     !s->usb48 ? "OFF" : s->usb48_state < 0 ? "ON (no USB)" : "ON", s->grid_wheel ? "STEPS" : "ROWS"};
+                                     !s->usb48 ? "OFF" : s->usb48_state < 0 ? "ON (no USB)" : "ON", s->grid_wheel ? "STEPS" : "ROWS",
+                                     COLORS[s->sound_color], COLORS[s->selected_color], COLORS[s->hit_color], FLASHES[s->hit_flash], s->scale_on ? "ON" : "OFF"};
     // Small lines: 10 pixels apart, the values in a column of their own; a note after some.
     const int vx = LCD_X + 17 * 6; // past the longest label
     int y = CELL_H + 2;
@@ -252,23 +268,27 @@ void prefs_frame(struct os *s, struct ui *u, const struct input *in) {
         char nb[40];
         if (f == PF_RES) snprintf(nb, sizeof nb, "%d PPQN", PPQN[s->seq.res]), note = nb;
         if (f == PF_WHEEL) note = s->wheel_fields ? "SHIFT+turn: the value" : "SHIFT+turn: next field";
+        if (f == PF_HITFLASH && s->hit_flash != HIT_OFF) note = s->hit_flash == HIT_BLINK ? "until the sound ends" : "each time it plays";
+        if (f == PF_SCALE) note = s->scale_on ? "LEVELS: Velocity, Tune, Scale, off" : "LEVELS: Velocity, Tune, off";
         if (f == PF_ASRLOOK) note = s->asr_look_off ? "Effects pages in the MPC's colours" : "Effects pages in the ASR-10's purple";
         if (f == PF_GRIDWHEEL) note = s->grid_wheel ? "Wheel: left / right. -/+: the row" : "Wheel: the row. -/+: left / right";
         if (f == PF_USB48) note = "ON (Beta): for Android, if it crackles";
         if (f == PF_OUTSDAW) note = "ON: the outputs' names go to the DAW";
         if (f == PF_ROUTING) note = s->fx_routing == ROUTE_RACK ? "Mixer K1-K3: sends A-C (Effects page)" : "Track FX: KNOB FX's nine sends";
-        if (note && f != PF_RES && f != PF_WHEEL) y += 10, lcd_small_text(u, LCD_X + 12, y, note, LCD_FG);
+        if (note && f != PF_RES && f != PF_WHEEL && f != PF_HITFLASH) y += 10, lcd_small_text(u, LCD_X + 12, y, note, LCD_FG);
         else if (note) lcd_small_text(u, vx + w + 6, y, note, LCD_FG);
         y += 10;
     }
 }
 
 // Lights to Sample, ON. An empty pad is dark, one with a sound dim, the selected pad bright, and a pad
-// sounding (played by hand or by the sequence) flashes from the start of each note. On the Track
-// Mute page the pads show what they mute instead. The colour is Pad Lights' (OFF there: light blue).
+// played (by hand or by the sequence) flashes once, or blinks until its sound ends, or neither (Hit
+// Flash). On the Track Mute page the pads show what they mute instead. The colours are Pad Colors'.
 #define FLASH_MS 90
 enum { L_DARK, L_DIM, L_BRIGHT, L_FLASH, L_HEARD, L_MUTED, L_SOLOED_OUT };
 static const int PAD_RGB[PAD_LIGHTS][3] = {{40, 90, 127}, {127, 0, 0}, {127, 127, 127}, {0, 0, 0}}; // light blue, red, white
+static const int LIGHT_RGB[LIGHT_COLORS][3] = {{40, 90, 127}, {127, 0, 0}, {127, 127, 127}, {0, 127, 0}, {127, 100, 0}, {127, 45, 0},
+                                               {70, 0, 127}, {127, 20, 70}, {0, 127, 100}};
 
 // The Track Mute page: heard green, muted red, silenced by a solo elsewhere dim red, unused dark.
 // SEQUENCE: the one playing bright, the one queued flashing, the others used dim.
@@ -313,11 +333,14 @@ static int pad_light(struct os *s, struct ui *u, int i, uint32_t now) {
     uint32_t since = now - s->light_ms[i];
     int playing = atomic_load_explicit(&e->playing[slot], memory_order_relaxed) ||
                   atomic_load_explicit(&e->playing[ENGINE_S600 + slot], memory_order_relaxed);
-    if (since < FLASH_MS || playing) { // (a hit over before this frame is still seen)
+    int rest = pad == s->selected ? L_BRIGHT : L_DIM;
+    // The selected pad already in the flash's colour dips instead, or its flash would not be seen
+    int flash = rest == L_BRIGHT && s->hit_color == s->selected_color ? L_DIM : L_FLASH;
+    if (s->hit_flash != HIT_OFF && (since < FLASH_MS || (playing && s->hit_flash == HIT_BLINK))) { // (a hit over before this frame is still seen)
         ui_wake(u, 33);
-        return since / FLASH_MS % 2 ? L_DIM : L_FLASH;
+        return since / FLASH_MS % 2 == 0 ? flash : flash == L_DIM ? L_BRIGHT : L_DIM;
     }
-    return pad == s->selected ? L_BRIGHT : s->pads[pad].s ? L_DIM : L_DARK;
+    return rest;
 }
 
 static void sample_lights(struct os *s, struct ui *u) {
@@ -326,10 +349,10 @@ static void sample_lights(struct os *s, struct ui *u) {
     if (page) pthread_mutex_lock(&s->seq.lock);
     for (int i = 0; i < 16; i++) look[i] = page ? mute_light(s, s->bank * 16 + i, now) : pad_light(s, u, i, now);
     if (page) pthread_mutex_unlock(&s->seq.lock);
-    const int *c = PAD_RGB[s->pad_lights == PAD_LIGHT_OFF ? PAD_LIGHT_BLUE : s->pad_lights];
+    const int *c = LIGHT_RGB[s->sound_color], *b = LIGHT_RGB[s->selected_color], *h = LIGHT_RGB[s->hit_color];
     const int rgb[][3] = {
         [L_DARK] = {0, 0, 0},           [L_DIM] = {c[0] * 4 / 25, c[1] * 4 / 25, c[2] * 4 / 25},
-        [L_BRIGHT] = {c[0], c[1], c[2]}, [L_FLASH] = {127, 127, 127},
+        [L_BRIGHT] = {b[0], b[1], b[2]}, [L_FLASH] = {h[0], h[1], h[2]},
         [L_HEARD] = {0, 90, 0},         [L_MUTED] = {127, 0, 0},
         [L_SOLOED_OUT] = {20, 0, 0},
     };
@@ -360,17 +383,26 @@ void prefs_pad_lights(struct os *s, struct ui *u) {
 }
 
 void prefs_save_line(const struct os *s, char *b, size_t n) {
-    snprintf(b, n, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,1,%d,%d,%d,%d,%d,%d,%d,%d", s->button_lights, s->pad_lights, s->seq.res,
+    snprintf(b, n, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,1,%d,%d,%d,%d,%d,%d,%d,%d,%d", s->button_lights, s->pad_lights, s->seq.res,
              s->screen_scheme, s->start_bpm10, s->start_tc, s->start_swing, s->start_bars, s->inst_gain, s->inst_bright,
              s->pad_threshold, s->loop_conv, s->start_rate, s->start_bits, s->start_aa, s->start_norm, s->start_thru, s->start_mode,
-             s->auto_root, s->knob_mode, s->usb_out, s->layout, s->usb_outs, s->outs_by_track, s->outs_keep, s->outs_layout, s->seq.mute_next, s->outs_daw, s->wheel_fields, s->fx_routing == ROUTE_CLASSIC ? 2 : 1, s->asr_look_off ? 2 : 1, s->sample_lights ? 1 : 0, s->wave_left ? 1 : 0, s->start_full ? 1 : 0, s->usb48 ? 1 : 0, s->grid_wheel ? 1 : 0);
+             s->auto_root, s->knob_mode, s->usb_out, s->layout, s->usb_outs, s->outs_by_track, s->outs_keep, s->outs_layout, s->seq.mute_next, s->outs_daw, s->wheel_fields, s->fx_routing == ROUTE_CLASSIC ? 2 : 1, s->asr_look_off ? 2 : 1, s->sample_lights ? 1 : 0, s->wave_left ? 1 : 0, s->start_full ? 1 : 0, s->usb48 ? 1 : 0, s->grid_wheel ? 1 : 0,
+             (s->scale_on ? 20000 : 10000) + s->hit_flash * 1000 + s->sound_color * 100 + s->selected_color * 10 + s->hit_color); // Scale, then Pad Colors, a digit each
 }
 
 void prefs_load_line(struct os *s, const char *line) {
-    int v[37];
-    int got = sscanf(line, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3],
+    int v[38];
+    int got = sscanf(line, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3],
                      &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &v[12], &v[13], &v[14], &v[15], &v[16], &v[17], &v[18],
-                     &v[19], &v[20], &v[21], &v[22], &v[23], &v[24], &v[25], &v[26], &v[27], &v[28], &v[29], &v[30], &v[31], &v[32], &v[33], &v[34], &v[35], &v[36]);
+                     &v[19], &v[20], &v[21], &v[22], &v[23], &v[24], &v[25], &v[26], &v[27], &v[28], &v[29], &v[30], &v[31], &v[32], &v[33], &v[34], &v[35], &v[36], &v[37]);
+    if (got >= 38 && v[37] >= 10000 && v[37] < 30000) {
+        s->scale_on = v[37] >= 20000;
+        s->hit_flash = clampi(v[37] / 1000 % 10, 0, HIT_FLASHES - 1), s->sound_color = clampi(v[37] / 100 % 10, 0, LIGHT_COLORS - 1);
+        s->selected_color = clampi(v[37] / 10 % 10, 0, LIGHT_COLORS - 1), s->hit_color = clampi(v[37] % 10, 0, LIGHT_COLORS - 1);
+    } else { // saved before Pad Colors: Pad Lights' colour, as Lights to Sample showed then
+        s->scale_on = 0, s->hit_flash = HIT_ONCE, s->hit_color = LIGHT_WHITE;
+        s->sound_color = s->selected_color = got >= 2 && v[1] == PAD_LIGHT_RED ? LIGHT_RED : got >= 2 && v[1] == PAD_LIGHT_WHITE ? LIGHT_WHITE : LIGHT_BLUE;
+    }
     s->grid_wheel = got >= 37 && v[36] == 1; // ROWS, the default
     s->usb48 = got >= 36 && v[35] == 1; // OFF, the default
     s->start_full = got >= 35 && v[34] == 1; // OFF, the default

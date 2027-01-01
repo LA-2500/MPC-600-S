@@ -77,10 +77,11 @@ static const struct {
      "plays as a held note.\f"
      "MIDI keys play the selected pad chromatically."},
     {OS_LEVELS, -1, "16 Levels",
-     "One sound across the 16 pads: by Velocity (soft to hard), Tune (a semitone a pad) or "
-     "Scale (the notes of a scale).\n"
+     "One sound across the 16 pads: by Velocity (soft to hard) or Tune (a semitone a pad), and "
+     "Scale (the notes of a scale) when it is ON on Additional Settings, page 3.\n"
      "Press a pad to pick the sound (Velocity) or the root (Tune).\f"
-     "LEVELS cycles Velocity, Tune, Scale, then off.\n"
+     "LEVELS cycles Velocity, Tune, Scale (when ON), then off.\n"
+     "Tune: pad 8 of the bank showing plays the sound's own pitch, until you pick a root.\n"
      "On a MIDI track the levels go out over MIDI too.\n"
      "Tip: in Tune and Scale, PAD BANK reaches further up."
      "\f"
@@ -552,11 +553,12 @@ static const struct {
      "the crossfade. 90 and 90 suit most things. <GO> puts it on the pad."},
     {OS_PREFS, -1, "Additional Settings",
      "Three pages (B3), by category. 1: Lights and Screen, Sequencer, Knobs and Wheel. "
-     "2: Recording Starts With, Sampling. 3: USB Audio, Effects.\n"
+     "2: Recording, Sampling, Pad Colors. 3: USB Audio, Effects, Step Edit, 16 Levels.\n"
      "Button lights: red, white, pink or off. Pad lights: blue, red, white or off; lit pads dim "
      "while pressed, more with pressure. \n"
-     "Lights to Sample, ON: empty pads dark, pads with a sound dim, the selected pad bright, "
-     "pads sounding flash. On Track Mute, green heard, red muted.\n"
+     "Lights to Sample (page 2), ON: empty pads dark, pads with a sound dim in Sample Color, the "
+     "selected pad in Selected Color. On Track Mute, green heard, red muted.\n"
+     "Hit Flash, in Hit Color: ONCE each time a pad plays, BLINK until its sound ends, or OFF.\n"
      "Pad Thresh: the lightest pad hit that counts (1-60, 30 to start). Raise it if pads "
      "trigger by themselves.\n"
      "Zoomed Wave: CENTER keeps the point you move in the middle; LEFT keeps the start at the "

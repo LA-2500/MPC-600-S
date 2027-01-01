@@ -431,6 +431,7 @@ void os_init(struct os *s, struct engine *e) {
     s->map_zones = 1; // AUTO MAP: one zone a keygroup, NAME+PITCH, MIDWAY, EXTEND
     s->auto_root = 1;
     s->button_lights = BUTTON_RED, s->pad_lights = PAD_LIGHT_OFF, s->screen_scheme = SCREEN_MPC3000;
+    s->hit_flash = HIT_ONCE, s->sound_color = s->selected_color = LIGHT_BLUE, s->hit_color = LIGHT_WHITE;
     s->pads_lit = 1; // whatever the stock app left lit goes dark on the first frame
     s->start_bpm10 = 1200, s->start_bars = 2, s->start_tc = TC_16, s->start_swing = 50;
     s->inst_gain = 12, s->inst_bright = 50, s->pad_threshold = 30, s->usb_out = 0, s->outs_daw = 1;
@@ -1448,7 +1449,7 @@ static void pad_down(struct os *s, struct ui *u, const struct input *in, int i) 
     int vel = s->full_level ? 127 : in->pad_hit[i];
     if (preview_replay(s, u, in, slot, vel)) return; // Sample Select, LOAD: the selected pad plays the file again
     if (s->screen == OS_LEVELS) { // a hit sets the root (Tune) or the sound (Velocity)
-        if (s->levels_type == LEVELS_TUNE) s->levels_root = slot;
+        if (s->levels_type == LEVELS_TUNE) s->levels_root = slot, s->levels_root_set = 1;
         else if (s->levels_type == LEVELS_VELOCITY) s->levels_pad = slot, s->levels_pad_set = 1;
     }
     chord_up(s, i); // left by a release never seen
@@ -3485,15 +3486,15 @@ int os_frame(struct ui *u, const struct input *in, void *state) {
             if (in->shift) { // the 16 Levels screen
                 if (s->screen == OS_LEVELS) s->cursor_levels = 0;
                 else levels_open(s);
-            } else { // Velocity, Tune, Scale, then off
+            } else { // Velocity, Tune, Scale (when it is on in Additional Settings), then off
                 if (!s->levels_on) {
                     s->levels_on = 1;
                     s->levels_type = LEVELS_VELOCITY;
                     // The page's Sound and Root pad, or with no Sound picked there, the last pad played.
                     if (!s->levels_pad_set) s->levels_pad = s->selected;
                 } else if (s->levels_type == LEVELS_VELOCITY) {
-                    s->levels_type = LEVELS_TUNE;
-                } else if (s->levels_type == LEVELS_TUNE) {
+                    levels_tune(s);
+                } else if (s->levels_type == LEVELS_TUNE && s->scale_on) {
                     s->levels_type = LEVELS_SCALE; // Pad Perform
                 } else {
                     s->levels_on = 0;

@@ -3138,6 +3138,37 @@ static void test_levels(const char *shot_dir) {
     tap(IN_LEVELS);
     CHECK(os.levels_on && os.levels_type == LEVELS_VELOCITY && os.levels_pad == 3);
     CHECK(os.levels_root == 7); // Tune's root starts on A08
+    { // Until a root is picked, it is pad 8 of the bank showing: a sound at -25 on bank B plays -25 there, not -13
+        int bank = os.bank;
+        CHECK(!os.scale_on && !os.levels_root_set); // Scale OFF to start: Velocity, Tune, off
+        os.levels_on = 0, os.bank = 1;
+        tap(IN_LEVELS), tap(IN_LEVELS);
+        CHECK(os.levels_type == LEVELS_TUNE && os.levels_root == 16 + 7);
+        tap(IN_LEVELS);
+        CHECK(!os.levels_on);
+        os.bank = 0;
+        tap(IN_LEVELS), tap(IN_LEVELS);
+        CHECK(os.levels_type == LEVELS_TUNE && os.levels_root == 7);
+        tap(IN_LEVELS);
+        os.bank = bank;
+        os.screen = OS_PREFS, os.cursor_prefs = 34; // PF_SCALE
+        struct input w = blank();
+        w.encoder = 1;
+        frame(&w);
+        CHECK(os.scale_on);
+        char line[400];
+        prefs_save_line(&os, line, sizeof line);
+        os.scale_on = 0;
+        prefs_load_line(&os, line);
+        CHECK(os.scale_on);
+        os.levels_type = LEVELS_SCALE;
+        w.encoder = -1;
+        frame(&w);
+        CHECK(!os.scale_on && os.levels_type == LEVELS_TUNE); // turned off while in use: Tune
+        os.scale_on = 1, os.screen = OS_MAIN;
+        tap(IN_LEVELS);
+        CHECK(os.levels_on && os.levels_type == LEVELS_VELOCITY);
+    }
     if (shot_dir) { // the 16 Levels page in Velocity
         struct input shot = blank();
         shot.down = shot.held = (1u << IN_LEVELS) | (1u << IN_SHIFT), shot.shift = 1;
@@ -8788,6 +8819,7 @@ static void test_v22a(const char *shot_dir) {
     CHECK(os.step_row == 5 && os.step_tick == 7);
     tap(IN_MINUS);
     CHECK(os.step_row == 4);
+    *strrchr(saved, ',') = 0; // (Pad Colors')
     *strrchr(saved, ',') = 0;
     prefs_load_line(&os, saved);
     CHECK(os.grid_wheel == 0);
@@ -11278,6 +11310,7 @@ static void test_levels_scale(const char *shot_dir) {
                 last = t;
             }
         }
+    os.scale_on = 1;
     os.levels_scale = 10, os.levels_key = 1, os.levels_on = 1, os.levels_type = LEVELS_SCALE;
     levels_open(&os);
     struct input in = blank();
@@ -11360,6 +11393,48 @@ static void test_status_lights(void) {
     for (int i = 0; i < 4000; i++) render(128);
     status_led(1, t + 5000);
     CHECK(status_red < 40 && status_blue > 0); // over: dim again
+    // Hit Flash and the Pad Colors: ONCE is one flash while the sound goes on, BLINK goes on with it, OFF none
+    CHECK(os.hit_flash == HIT_ONCE);
+    os.sound_color = LIGHT_GREEN, os.selected_color = LIGHT_RED, os.hit_color = LIGHT_WHITE;
+    for (int mode = 0; mode < HIT_FLASHES; mode++) {
+        long long m = t + 5010 + mode * 10;
+        os.hit_flash = mode, os.selected = 0;
+        status_led(1, m);
+        CHECK(status_red == 0 && status_green > 0 && status_green < 40 && status_blue == 0); // Sample Color, dim
+        engine_play_pad(&e, os_pad_slot(&os, 1), 100, 0);
+        render(128);
+        int lit = 0, was = 0;
+        for (int i = 0; i < 60; i++) { // 600 ms, the sound still going
+            status_led(1, m + i * 10);
+            int on = status_blue == 127;
+            lit += on && !was, was = on;
+        }
+        CHECK(atomic_load(&e.playing[os_pad_slot(&os, 1)]));
+        CHECK(mode == HIT_ONCE ? lit == 1 : mode == HIT_BLINK ? lit > 2 : lit == 0);
+        for (int i = 0; i < 4000; i++) render(128);
+        t += 1000;
+    }
+    os.hit_flash = HIT_ONCE, os.selected = 1;
+    status_led(1, t + 5040);
+    CHECK(status_red == 127 && status_green == 0); // Selected Color
+    os.hit_color = LIGHT_RED; // the same colour: the flash is a dip
+    engine_play_pad(&e, os_pad_slot(&os, 1), 100, 0);
+    render(128);
+    status_led(1, t + 5041);
+    CHECK(status_red == 0 && status_green > 0);
+    status_led(1, t + 5041 + 95);
+    CHECK(status_red == 127 && status_green == 0);
+    for (int i = 0; i < 4000; i++) render(128);
+    char colors[400]; // saved and read back; settings saved before them: Pad Lights' colour, ONCE
+    os.hit_flash = HIT_BLINK, os.hit_color = LIGHT_CYAN;
+    prefs_save_line(&os, colors, sizeof colors);
+    os.hit_flash = HIT_OFF, os.sound_color = os.selected_color = os.hit_color = 0;
+    prefs_load_line(&os, colors);
+    CHECK(os.hit_flash == HIT_BLINK && os.sound_color == LIGHT_GREEN && os.selected_color == LIGHT_RED && os.hit_color == LIGHT_CYAN);
+    *strrchr(colors, ',') = 0;
+    prefs_load_line(&os, colors);
+    CHECK(os.hit_flash == HIT_ONCE && os.sound_color == LIGHT_BLUE && os.selected_color == LIGHT_BLUE && os.hit_color == LIGHT_WHITE);
+    t += 1000;
     // An empty pad is dark, even selected, and even while a note it played before it was emptied sounds
     os.selected = 9;
     status_led(9, t + 5100);
@@ -11401,6 +11476,7 @@ static void test_status_lights(void) {
     os.sample_lights = 0;
     prefs_load_line(&os, line);
     CHECK(os.sample_lights == 1);
+    *strrchr(line, ',') = 0; // (Pad Colors')
     *strrchr(line, ',') = 0; // (Grid Wheel's)
     *strrchr(line, ',') = 0; // (USB 48 kHz's)
     *strrchr(line, ',') = 0; // (Start Full Level's)
@@ -11490,6 +11566,7 @@ static void test_prefs(const char *shot_dir) {
         CHECK(os.start_full);
         prefs_startup(&os);
         CHECK(os.full_level);
+        *strrchr(line, ',') = 0; // (Pad Colors')
         *strrchr(line, ',') = 0; // (Grid Wheel's)
     *strrchr(line, ',') = 0; // (USB 48 kHz's)
         *strrchr(line, ',') = 0; // settings saved before it: OFF
@@ -11527,6 +11604,8 @@ static void test_prefs(const char *shot_dir) {
     in = blank();
     in.encoder_press = 1;
     frame(&in);
+    CHECK(os.cursor_prefs == 25); // Pad Colors: Lights to Sample, then its colours, then round to the top
+    for (int i = 0; i < 5; i++) frame(&in);
     CHECK(os.cursor_prefs == 13 && os.start_rate == 29760);
     in = blank();
     in.encoder = 1;
@@ -11608,6 +11687,7 @@ static void test_prefs(const char *shot_dir) {
         os.usb48 = 0;
         prefs_load_line(&os, line);
         CHECK(os.usb48 == 1);
+        *strrchr(line, ',') = 0; // (Pad Colors')
         *strrchr(line, ',') = 0; // (Grid Wheel's)
         *strrchr(line, ',') = 0; // settings saved before it: OFF
         prefs_load_line(&os, line);
@@ -12190,6 +12270,7 @@ static void test_zoomed_wave(const char *shot_dir) {
     frame(&in);
     if (shot_dir) write_shot(shot_dir, "zoom_left");
     os.zoom = 0;
+    *strrchr(line, ',') = 0; // (Pad Colors')
     *strrchr(line, ',') = 0; // (Grid Wheel's)
     *strrchr(line, ',') = 0; // (USB 48 kHz's)
     *strrchr(line, ',') = 0; // (Start Full Level's)

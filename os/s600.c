@@ -506,10 +506,18 @@ void s600_frame(struct os *s, struct ui *u, const struct input *in) {
 
 // ---- 16 Levels ----
 
+// To Tune. The root is the pad picked on the page; until one is, pad 8 of the bank showing, so the
+// sound's own pitch is under the pads whichever bank it is played from (A08 made bank B +9 to +24).
+void levels_tune(struct os *s) {
+    s->levels_type = LEVELS_TUNE;
+    if (!s->levels_root_set) s->levels_root = s->bank * 16 + 7;
+}
+
 void levels_open(struct os *s) {
     if (!s->levels_on) { // opening the page turns 16 Levels on, with the last pad played
         s->levels_on = 1;
         if (!s->levels_pad_set) s->levels_pad = s->selected;
+        if (s->levels_type == LEVELS_TUNE) levels_tune(s);
     }
     if (s->screen != OS_LEVELS) s->levels_return = s->screen;
     s->screen = OS_LEVELS;
@@ -536,7 +544,10 @@ static int within(int v, int lo, int hi) {
 
 void levels_frame(struct os *s, struct ui *u, const struct input *in) {
     if (input_down(in, IN_B1)) s->levels_type = LEVELS_VELOCITY;
-    if (input_down(in, IN_B2)) s->levels_type = s->levels_type == LEVELS_TUNE ? LEVELS_SCALE : LEVELS_TUNE; // again: Scale
+    if (input_down(in, IN_B2)) { // again: Scale
+        if (s->levels_type != LEVELS_TUNE) levels_tune(s);
+        else if (s->scale_on) s->levels_type = LEVELS_SCALE;
+    }
     if (input_down(in, IN_B3)) {
         s->screen = s->levels_return;
         ui_wake(u, 1);
@@ -548,13 +559,18 @@ void levels_frame(struct os *s, struct ui *u, const struct input *in) {
     int d = os_wheel_value(s, in) + input_down(in, IN_PLUS) - input_down(in, IN_MINUS);
     if (d) {
         switch (LV_ORDER[s->levels_type].f[s->cursor_levels]) {
-        case LV_TYPE: s->levels_type = within(s->levels_type + (d > 0 ? 1 : -1), 0, LEVELS_TYPES - 1); break;
+        case LV_TYPE: {
+            int to = within(s->levels_type + (d > 0 ? 1 : -1), 0, s->scale_on ? LEVELS_SCALE : LEVELS_TUNE);
+            if (to == LEVELS_TUNE && s->levels_type != LEVELS_TUNE) levels_tune(s);
+            s->levels_type = to;
+            break;
+        }
         case LV_ON: s->levels_on = d > 0; break;
         case LV_SOUND:
             s->levels_pad = within(s->levels_pad + d, 0, OS_PADS - 1);
             s->levels_pad_set = 1;
             break;
-        case LV_ROOT: s->levels_root = within(s->levels_root + d, 0, OS_PADS - 1); break;
+        case LV_ROOT: s->levels_root_set = 1, s->levels_root = within(s->levels_root + d, 0, OS_PADS - 1); break;
         case LV_SCALE: s->levels_scale = within(s->levels_scale + d, 0, scale_count() - 1); break;
         case LV_KEY: s->levels_key = within(s->levels_key + d, 0, 11); break;
         case LV_OCT: s->levels_oct = within(s->levels_oct + d, -4, 4); break;
@@ -606,7 +622,7 @@ void levels_frame(struct os *s, struct ui *u, const struct input *in) {
         snprintf(b, sizeof b, "Range: %+d to %+d semis", lo, hi);
         lcd_text(u, 0, 8, b);
         lcd_text(u, 0, 10, "MIDI IN: middle C is root");
-        lcd_text(u, 0, 12, "B2 again: Scale");
+        if (s->scale_on) lcd_text(u, 0, 12, "B2 again: Scale");
     } else {
         lcd_text(u, 0, 8, "Pad 1 lowest velocity,");
         lcd_text(u, 0, 9, "pad 16 highest velocity");

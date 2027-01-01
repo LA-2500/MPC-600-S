@@ -18,7 +18,7 @@ enum { RENAME_NONE, RENAME_SEQ, RENAME_TRACK, RENAME_PROGRAM, RENAME_SOUND, RENA
 enum { PADTPL_DEFAULT, PADTPL_CHROMATIC, PADTPL_SCALE, PADTPL_KINDS }; // Pad Notes templates
 enum { INPUT_LINE, INPUT_MIC, INPUT_USB, INPUT_INST, INPUT_SOURCES }; // where sampling and Input Effects take their audio
 // (INST, a guitar or bass in the left input, mono through the instrument stage, added last: saved numbers stay)
-#define OS_NUMBER "2.3F"
+#define OS_NUMBER "2.3G"
 #define OS_VERSION "LA Version " OS_NUMBER " (12/20/26)" // 26 columns: a four-digit year will not fit
 #define OS_TITLE_MS 7500
 
@@ -39,6 +39,8 @@ enum { DISK_PROJECT, DISK_PROGRAM, DISK_SAMPLE, DISK_SETTINGS, DISK_AUTOLOAD, DI
 enum { BUTTON_RED, BUTTON_WHITE, BUTTON_PINK, BUTTON_OFF, BUTTON_LIGHTS };
 // Knob Mode (Additional Settings): how K1-K3 and the slider take over a value.
 enum { KNOB_CATCH, KNOB_JUMP, KNOB_SCALE, KNOB_MODES };
+enum { HIT_ONCE, HIT_BLINK, HIT_OFF, HIT_FLASHES }; // Hit Flash: once a note, blinking until the sound ends, none
+enum { LIGHT_BLUE, LIGHT_RED, LIGHT_WHITE, LIGHT_GREEN, LIGHT_YELLOW, LIGHT_ORANGE, LIGHT_PURPLE, LIGHT_PINK, LIGHT_CYAN, LIGHT_COLORS }; // (saved as digits: 10 at most)
 enum { PAD_LIGHT_BLUE, PAD_LIGHT_RED, PAD_LIGHT_WHITE, PAD_LIGHT_OFF, PAD_LIGHTS };
 enum { MUTE_TRACK, MUTE_TRACK_SOLO, MUTE_PAD, MUTE_PAD_SOLO, MUTE_SEQUENCE, MUTE_TYPES };
 enum { LEVELS_VELOCITY, LEVELS_TUNE, LEVELS_SCALE, LEVELS_TYPES };
@@ -202,6 +204,8 @@ struct os {
     // 16 Levels: one sound across the pads, at 16 velocities or (with PAD BANK reaching
     // further) 128 tunings around the root pad.
     int levels_on, levels_type, levels_pad, levels_root, cursor_levels, levels_return;
+    int levels_root_set; // Root pad: was picked on the page; until then Tune opens with pad 8 of the bank showing as the root
+    int scale_on;        // 16 Levels Scale (Additional Settings 3): SCALE among the types, or only VELOCITY and TUNE
     int levels_pad_set; // Sound: was picked on the 16 Levels page, so turning it on keeps it
     // Type SCALE (Pad Perform): pad A01 plays levels_key in levels_oct, each pad after it the next
     // note of the scale; levels_from is the note the sample itself is (C..B, as levels_key), and
@@ -536,6 +540,8 @@ struct os {
     int grid_wheel;               // Grid Wheel (Additional Settings 3): 0 ROWS (- and + step Now), 1 STEPS (- and + the row)
     int start_full;               // Start Full Level (Additional Settings): Full Level on at power-on
     int sample_lights;           // Lights to Sample (Additional Settings): the pads show their sounds, over Pad Lights
+    int hit_flash;               // for it: HIT_*,
+    int sound_color, selected_color, hit_color; // and LIGHT_*: a pad with a sound (dim), the selected one, a pad hit
     int light_slot[16];          // for it: 1 + the engine slot each pad showed last (0 none),
     unsigned light_hits[16];     // its note count then,
     uint32_t light_ms[16];       // and when its last note started: the flash is timed from it
@@ -785,6 +791,7 @@ int disk_busy(const struct os *s); // an export is running
 void prefs_open(struct os *s);
 void prefs_frame(struct os *s, struct ui *u, const struct input *in);
 void prefs_apply(struct os *s);
+void levels_tune(struct os *s); // 16 Levels: to Tune
 void prefs_pad_lights(struct os *s, struct ui *u);
 int64_t os_wave_from(const struct os *s, int64_t start, int64_t end, int on_end, int64_t width);
 void prefs_save_line(const struct os *s, char *b, size_t n);
